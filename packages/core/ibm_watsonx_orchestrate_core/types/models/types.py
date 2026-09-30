@@ -201,6 +201,13 @@ class ProviderConfig(BaseModel):
 
         return ProviderConfig.model_validate(old_config_dict)
 
+# REVIEW: not finalized
+class Capabilities(BaseModel):
+    json_output: Optional[bool] = None
+    image: Optional[bool] = None
+    video: Optional[bool] = None
+    audio: Optional[bool] = None
+    document: Optional[bool] = None
 
 class VirtualModel(BaseModel):
     model_config = ConfigDict(extra='allow')
@@ -213,6 +220,7 @@ class VirtualModel(BaseModel):
     tags: List[str] = []
     model_type: str = ModelType.CHAT
     connection_id: Optional[str] = None
+    capabilities: Optional[Capabilities] = None
 
     @model_validator(mode="before")
     def validate_fields(cls, values):

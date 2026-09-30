@@ -3,6 +3,7 @@ from typing import List
 import json
 import sys
 
+from ibm_watsonx_orchestrate_core.types.models.types import Capabilities
 import typer
 from typing_extensions import Annotated
 
@@ -223,6 +224,13 @@ def models_add(
             help='The app id of a key_value connection containing authentications details for the model provider.'
         )
     ] = False,
+    capabilities: Annotated[
+        str,
+        typer.Option(
+            '--capabilities', '-c',
+            help='What capabilities does this model have'
+        )
+    ] = None,
 ):
     provider_config_dict = {}
     if provider_config:
@@ -230,6 +238,15 @@ def models_add(
             provider_config_dict = json.loads(provider_config)
         except:
             logger.error(f"Failed to parse provider config. '{provider_config}' is not valid json")
+            sys.exit(1)
+
+    capabilities_obj = None
+    if capabilities:
+        try:
+            capabilities_obj = Capabilities.model_validate(json.loads(capabilities))
+            logger.info(f"capabilities: {capabilities_obj}")
+        except Exception:
+            logger.error(f"Failed to parse capabilities. '{capabilities}' is not valid json")
             sys.exit(1)
 
     models_controller = ModelsController()
@@ -240,6 +257,7 @@ def models_add(
         provider_config_dict = provider_config_dict,
         model_type=type,
         app_id=app_id,
+        capabilities=capabilities_obj
     )
     models_controller.publish_or_update_models(model=model, skip_validation=skip_validation)
 
