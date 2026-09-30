@@ -1,3 +1,4 @@
+from ibm_watsonx_orchestrate_core.types.models.types import Capabilities
 import pytest
 from unittest.mock import patch
 
@@ -89,7 +90,8 @@ class TestModelsAdd:
                 display_name="test_display_name",
                 provider_config="{}",
                 app_id="test_app_id",
-                type=ModelType.CHAT
+                type=ModelType.CHAT,
+                capabilities='{"json_output": true, "image": true, "video": false}'
             )
             create_model_mock.assert_called_once_with(
                 name="test_name",
@@ -97,7 +99,8 @@ class TestModelsAdd:
                 display_name="test_display_name",
                 provider_config_dict={},
                 app_id="test_app_id",
-                model_type=ModelType.CHAT
+                model_type=ModelType.CHAT,
+                capabilities=Capabilities(json_output=True, image=True, video=False, audio=None, document=None)
             )
             publish_mock.assert_called_once_with(
                 model="Model",
@@ -124,7 +127,8 @@ class TestModelsAdd:
                 display_name="test_display_name",
                 provider_config_dict={},
                 app_id="test_app_id",
-                model_type=ModelType.CHAT
+                model_type=ModelType.CHAT,
+                capabilities=None
             )
             publish_mock.assert_called_once_with(
                 model="Model",
