@@ -225,7 +225,7 @@ def models_add(
         )
     ] = False,
     capabilities: Annotated[
-        str,
+        List[str],
         typer.Option(
             '--capabilities', '-c',
             help='What capabilities does this model have'
@@ -242,12 +242,14 @@ def models_add(
 
     capabilities_obj = None
     if capabilities:
-        try:
-            capabilities_obj = Capabilities.model_validate(json.loads(capabilities))
-            logger.info(f"capabilities: {capabilities_obj}")
-        except Exception:
-            logger.error(f"Failed to parse capabilities. '{capabilities}' is not valid json")
+        valid_fields = set(Capabilities.model_fields.keys())
+        invalid = [c for c in capabilities if c not in valid_fields]
+        if invalid:
+            logger.error(
+                f"Invalid capabilities: {invalid}. Valid options are: {sorted(valid_fields)}"
+            )
             sys.exit(1)
+        capabilities_obj = Capabilities.model_validate({c: True for c in capabilities})
 
     models_controller = ModelsController()
     model = models_controller.create_model(
