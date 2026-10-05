@@ -91,7 +91,7 @@ class TestModelsAdd:
                 provider_config="{}",
                 app_id="test_app_id",
                 type=ModelType.CHAT,
-                capabilities='{"json_output": true, "image": true, "video": false}'
+                capabilities=["json_output", "image"]
             )
             create_model_mock.assert_called_once_with(
                 name="test_name",
@@ -100,7 +100,7 @@ class TestModelsAdd:
                 provider_config_dict={},
                 app_id="test_app_id",
                 model_type=ModelType.CHAT,
-                capabilities=Capabilities(json_output=True, image=True, video=False, audio=None, document=None)
+                capabilities=Capabilities(json_output=True, image=True, video=None, audio=None, document=None)
             )
             publish_mock.assert_called_once_with(
                 model="Model",
@@ -153,6 +153,30 @@ class TestModelsAdd:
             captured = caplog.text
 
             assert f"Failed to parse provider config. 'test' is not valid json" in captured
+
+            create_model_mock.assert_not_called()
+            publish_mock.assert_not_called()
+
+    def test_models_add_invalid_capabilities(self, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.ModelsController.create_model") as create_model_mock, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.ModelsController.publish_or_update_models") as publish_mock:
+            create_model_mock.return_value = "Model"
+
+            with pytest.raises(SystemExit):
+                models_command.models_add(
+                    name="test_name",
+                    description="test_description",
+                    display_name="test_display_name",
+                    provider_config="{}",
+                    app_id="test_app_id",
+                    type=ModelType.CHAT,
+                    capabilities=["invalid_cap"]
+                )
+
+            valid_fields = set(Capabilities.model_fields.keys())
+            captured = caplog.text
+
+            assert f"Invalid capabilities: ['invalid_cap']. Valid options are: {sorted(valid_fields)}" in captured
 
             create_model_mock.assert_not_called()
             publish_mock.assert_not_called()
