@@ -294,6 +294,10 @@ class TestTracesSearch:
 # Export tests
 # ---------------------------------------------------------------------------
 
+_EXPORT_START = datetime.fromisoformat("2026-09-29T23:19:00")
+_EXPORT_END = datetime.fromisoformat("2026-09-30T03:19:00")
+
+
 class TestTracesExport:
     """Test cases for traces export command"""
 
@@ -304,12 +308,20 @@ class TestTracesExport:
         ) as mock_export:
             mock_export.return_value = (MOCK_OBS_RESPONSE, MOCK_JSON_STR)
 
-            traces_command.export_trace(trace_id=TRACE_ID, output=None, pretty=True)
+            traces_command.export_trace(
+                trace_id=TRACE_ID,
+                output=None,
+                pretty=True,
+                start_time=_EXPORT_START,
+                end_time=_EXPORT_END,
+            )
 
             mock_export.assert_called_once_with(
                 trace_id=TRACE_ID,
                 output_file=None,
                 pretty=True,
+                from_start_time=_EXPORT_START,
+                to_start_time=_EXPORT_END,
             )
 
     def test_export_trace_to_file(self, tmp_path):
@@ -325,9 +337,30 @@ class TestTracesExport:
                 trace_id=TRACE_ID,
                 output=str(output_file),
                 pretty=True,
+                start_time=_EXPORT_START,
+                end_time=_EXPORT_END,
             )
 
             mock_export.assert_called_once()
+
+    def test_export_trace_last_flag(self):
+        """--last resolves to a time window and the controller receives both bounds."""
+        with patch(
+            "ibm_watsonx_orchestrate.cli.commands.observability.traces.traces_controller.TracesController.export_trace_to_json"
+        ) as mock_export:
+            mock_export.return_value = (MOCK_OBS_RESPONSE, MOCK_JSON_STR)
+
+            traces_command.export_trace(
+                trace_id=TRACE_ID,
+                output=None,
+                pretty=True,
+                last="1h",
+            )
+
+            mock_export.assert_called_once()
+            _, kwargs = mock_export.call_args
+            assert kwargs["from_start_time"] is not None
+            assert kwargs["to_start_time"] is not None
 
     def test_export_trace_all_observation_types_present(self):
         """Mock data covers all three observation types returned by the API."""
@@ -352,7 +385,44 @@ class TestTracesExport:
     def test_export_trace_invalid_trace_id(self):
         """A trace ID shorter than 32 characters must exit with an error."""
         with pytest.raises(typer.Exit):
-            traces_command.export_trace(trace_id="invalid", output=None, pretty=True)
+            traces_command.export_trace(
+                trace_id="invalid",
+                output=None,
+                pretty=True,
+                start_time=_EXPORT_START,
+                end_time=_EXPORT_END,
+            )
+
+    def test_export_trace_invalid_trace_id_non_hex(self):
+        """A 32-character non-hex string must also exit with an error."""
+        with pytest.raises(typer.Exit):
+            traces_command.export_trace(
+                trace_id="z" * 32,
+                output=None,
+                pretty=True,
+                start_time=_EXPORT_START,
+                end_time=_EXPORT_END,
+            )
+
+    def test_export_trace_no_time_args_raises(self):
+        """Omitting both --last and --start-time/--end-time must raise BadParameter."""
+        with pytest.raises(Exception):
+            traces_command.export_trace(
+                trace_id=TRACE_ID,
+                output=None,
+                pretty=True,
+            )
+
+    def test_export_trace_last_and_start_time_raises(self):
+        """Combining --last with --start-time must raise BadParameter."""
+        with pytest.raises(Exception):
+            traces_command.export_trace(
+                trace_id=TRACE_ID,
+                output=None,
+                pretty=True,
+                last="1h",
+                start_time=_EXPORT_START,
+            )
 
     def test_export_trace_non_json_output_extension(self, tmp_path):
         """A non-.json output path is rejected and the call falls back to stdout."""
@@ -367,6 +437,8 @@ class TestTracesExport:
                 trace_id=TRACE_ID,
                 output=bad_output,
                 pretty=True,
+                start_time=_EXPORT_START,
+                end_time=_EXPORT_END,
             )
 
             _, kwargs = mock_export.call_args
