@@ -4,7 +4,7 @@ import io
 import zipfile
 import sys
 import json
-from ibm_watsonx_orchestrate_core.types.models.types import Capabilities
+from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 import yaml
 import importlib
 import inspect
@@ -86,6 +86,7 @@ def _string_to_list(env_value) -> List[str]:
     return [item.strip().lower() for item in env_value.split(",") if item.strip()]
 
 def create_model_from_spec(spec: dict) -> VirtualModel:
+    logger.info("we're here")
     return VirtualModel.model_validate(spec)
 
 def create_policy_from_spec(spec: dict) -> ModelPolicy:
@@ -333,7 +334,7 @@ class ModelsController:
             validate_ProviderConfig(model.provider_config, app_id=app_id)
         return models
 
-    def create_model(self, name: str, display_name: str | None = None, description: str | None = None, provider_config_dict: dict = None, model_type: ModelType = ModelType.CHAT, app_id: str = None, capabilities: Capabilities | None = None) -> VirtualModel:
+    def create_model(self, name: str, display_name: str | None = None, description: str | None = None, provider_config_dict: dict = None, model_type: ModelType = ModelType.CHAT, app_id: str = None, capabilities: List[CapabilityType] | None = None) -> VirtualModel:
         from ibm_watsonx_orchestrate.cli.commands.models.model_provider_mapper import validate_ProviderConfig # lazily import this because the lut building is expensive
         
         provider =next(filter(lambda x: x not in ('virtual-policy', 'virtual-model'), name.split('/')))
