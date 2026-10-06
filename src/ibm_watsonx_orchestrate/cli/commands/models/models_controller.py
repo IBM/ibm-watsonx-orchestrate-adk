@@ -86,7 +86,6 @@ def _string_to_list(env_value) -> List[str]:
     return [item.strip().lower() for item in env_value.split(",") if item.strip()]
 
 def create_model_from_spec(spec: dict) -> VirtualModel:
-    logger.info("we're here")
     return VirtualModel.model_validate(spec)
 
 def create_policy_from_spec(spec: dict) -> ModelPolicy:
