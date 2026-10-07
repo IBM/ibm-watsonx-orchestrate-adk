@@ -85,3 +85,4 @@ examples/*/local/
 .bob
 # Test command output artifacts
 test_output/
+package-lock.json
