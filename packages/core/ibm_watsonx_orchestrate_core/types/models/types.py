@@ -201,14 +201,12 @@ class ProviderConfig(BaseModel):
 
         return ProviderConfig.model_validate(old_config_dict)
 
-# REVIEW: not finalized
 class CapabilityType(str, Enum):
     json_output = "json_output"
     image_input = "image_input"
     video_input = "video_input"
     audio_input = "audio_input"
     document_input = "document_input"
-    jev_like = "jev_like"
     log_prob_output = "log_prob_output"
 
 class VirtualModel(BaseModel):
