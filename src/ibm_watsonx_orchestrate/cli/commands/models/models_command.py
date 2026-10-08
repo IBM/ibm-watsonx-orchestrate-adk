@@ -228,7 +228,7 @@ def models_add(
         List[CapabilityType],
         typer.Option(
             '--capabilities', '-c',
-            help='What capabilities does this model have'
+            help='The capabilities supported by the model'
         )
     ] = None,
 ):
