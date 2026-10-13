@@ -18,7 +18,8 @@ class AgentCard(BaseModel):
     def convert_to_wxo_external_agent_dict(
         self,
         agent_name: Optional[str] = None,
-        app_id: Optional[str] = None
+        app_id: Optional[str] = None,
+        control_plane_only: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """
         Convert AgentCard to WxO external agent specification dictionary.
@@ -26,6 +27,7 @@ class AgentCard(BaseModel):
         Args:
             agent_name: Override agent name (defaults to card name)
             app_id: Connection app_id for authentication (optional)
+            control_plane_only: Whether the agent is registered for control plane only (optional)
             
         Returns:
             Dictionary matching WxO external agent YAML structure
@@ -47,5 +49,10 @@ class AgentCard(BaseModel):
         # Add app_id if provided (indicates authenticated agent)
         if app_id:
             spec["app_id"] = app_id
+        
+        if control_plane_only is not None:
+            spec["config"] = {
+                "control_plane_only": control_plane_only,
+            }
         
         return spec

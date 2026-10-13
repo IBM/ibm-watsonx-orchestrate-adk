@@ -68,7 +68,11 @@ class ChannelsWebchatController:
         if not existing_native_agents:
             logger.error(f"No agent found with the name '{agent_name}'")
             exit(1)
-        agent_id = existing_native_agents[0]['id']
+        agent = existing_native_agents[0]
+        if agent.get("config", {}).get("control_plane_only", False) or agent.get("control_plane_only", False):
+            logger.error(f"Cannot create webchat for agent '{agent_name}': agent is registered for control plane only.")
+            exit(1)
+        agent_id = agent['id']
         return agent_id
 
     def get_environment_id(self, agent_name: str, env: str):

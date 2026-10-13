@@ -132,7 +132,12 @@ def get_agent_id_by_name(agent_client: AgentClient, agent_name: str) -> str | No
         logger.error(f"No agent with the name '{agent_name}' found.")
         sys.exit(1)
 
-    return agent_spec[0].get('id')
+    spec = agent_spec[0]
+    if spec.get("config", {}).get("control_plane_only", False) or spec.get("control_plane_only", False):
+        logger.error(f"Cannot create channel for agent '{agent_name}': agent is registered for control plane only.")
+        sys.exit(1)
+
+    return spec.get('id')
 
 
 def get_agent_name_by_id(agent_client: AgentClient, agent_id: str) -> str | None:
@@ -149,6 +154,10 @@ def get_agent_name_by_id(agent_client: AgentClient, agent_id: str) -> str | None
 
     if not agent_spec or not isinstance(agent_spec, dict):
         logger.error(f"No agent with the ID '{agent_id}' found.")
+        sys.exit(1)
+
+    if agent_spec.get("config", {}).get("control_plane_only", False) or agent_spec.get("control_plane_only", False):
+        logger.error(f"Cannot operate on channel for agent with ID '{agent_id}': agent is registered for control plane only.")
         sys.exit(1)
 
     return agent_spec.get('name')

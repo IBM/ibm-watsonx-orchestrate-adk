@@ -302,6 +302,7 @@ class TestAgentDiscoverCommandRouting:
             app_id="bedrock-conn",
             agents=None,
             yes=False,
+            control_plane_only=None,
         )
 
     @patch.object(AgentsController, "discover_and_import_agent")
@@ -321,6 +322,7 @@ class TestAgentDiscoverCommandRouting:
             endpoint=".well-known/agent-card.json",
             agent_name=None,
             app_id=None,
+            control_plane_only=None,
         )
 
     @patch.object(AgentsController, "discover_and_register_bedrock_agents")

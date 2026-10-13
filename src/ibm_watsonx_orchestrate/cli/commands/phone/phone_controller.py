@@ -741,6 +741,10 @@ class PhoneController:
                 logger.error(f"Agent not found: {agent_name}")
                 sys.exit(1)
 
+            if agent_spec.get("config", {}).get("control_plane_only", False) or agent_spec.get("control_plane_only", False):
+                logger.error(f"Cannot attach phone configuration to agent '{agent_name}': agent is registered for control plane only.")
+                sys.exit(1)
+
             if not agent_spec.get('voice_configuration_id'):
                 logger.warning(
                     f"Warning: Agent '{agent_name}' does not have voice configuration set up. "
