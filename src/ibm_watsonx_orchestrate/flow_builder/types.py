@@ -221,6 +221,15 @@ class PageRange(BaseModel):
     start: int = Field(description="The starting page number (1-based, inclusive)")
     end: int = Field(description="The ending page number (1-based, inclusive)")
 
+    @model_validator(mode='after')
+    def validate_page_range(self) -> 'PageRange':
+        if self.start < 1:
+            raise ValueError(f"Page range start must be >= 1, got {self.start}")
+        if self.end < self.start:
+            raise ValueError(f"Page range end ({self.end}) must be >= start ({self.start})")
+        return self
+
+
 class DocExtConfig(BaseModel):
     domain: str = Field(description="Domain of the document", default="other")
     type: str = Field(description="Document type", default="agreement")
