@@ -133,6 +133,9 @@ def get_agent_id_by_name(agent_client: AgentClient, agent_name: str) -> str | No
         sys.exit(1)
 
     spec = agent_spec[0]
+    # Dual-path check: nested "config.control_plane_only" (standard shape) then flat top-level
+    # key (legacy shape).  Nested takes precedence; we assume the API never returns contradictory
+    # values across both paths simultaneously.
     if spec.get("config", {}).get("control_plane_only", False) or spec.get("control_plane_only", False):
         logger.error(f"Cannot create channel for agent '{agent_name}': agent is registered for control plane only.")
         sys.exit(1)
@@ -156,6 +159,9 @@ def get_agent_name_by_id(agent_client: AgentClient, agent_id: str) -> str | None
         logger.error(f"No agent with the ID '{agent_id}' found.")
         sys.exit(1)
 
+    # Dual-path check: nested "config.control_plane_only" (standard shape) then flat top-level
+    # key (legacy shape).  Nested takes precedence; we assume the API never returns contradictory
+    # values across both paths simultaneously.
     if agent_spec.get("config", {}).get("control_plane_only", False) or agent_spec.get("control_plane_only", False):
         logger.error(f"Cannot operate on channel for agent with ID '{agent_id}': agent is registered for control plane only.")
         sys.exit(1)

@@ -217,6 +217,10 @@ def parse_create_external_args(name: str, kind: AgentKind, description: str | No
         "provider": args.get("provider") or AgentProvider.EXT_CHAT,
         "tags": args.get("tags", []),
         "chat_params": args.get("chat_params", {}),
+        # The "config" dict is pre-populated by the CLI layer (agents_command.py) before this
+        # function is called.  It may carry "control_plane_only" (set via --control-plane-only /
+        # --no-control-plane-only) and "hidden" / "enable_cot" flags.  Do not strip or replace
+        # this dict — pass it through as-is so those values reach the agent creation API.
         "config": args.get("config", {}),
         "nickname": args.get("nickname"),
         "app_id": args.get("app_id"),
@@ -2294,7 +2298,7 @@ class AgentsController:
                         "Tags": {},
                         "API URL": {"overflow": "fold"},
                         "Chat Params": {},
-                        "Config": {},
+                        "CP Only": {"justify": "center"},
                         "Nickname": {},
                         "App ID": {"overflow": "fold"},
                         "ID": {"overflow": "fold"}
@@ -2309,6 +2313,8 @@ class AgentsController:
 
                     for agent in resolved_external_agents:
                         agent_name = self._format_agent_display_name(agent)
+                        cp_only = agent.config.control_plane_only if agent.config else False
+                        cp_only_str = "[green bold]✔[/green bold]" if cp_only else "[dim]-[/dim]"
                         row = [
                             agent_name,
                             agent.title,
@@ -2316,7 +2322,7 @@ class AgentsController:
                             ", ".join(agent.tags or []),
                             agent.api_url,
                             json.dumps(agent.chat_params),
-                            str(agent.config),
+                            cp_only_str,
                             agent.nickname,
                             agent.app_id,
                             agent.id,

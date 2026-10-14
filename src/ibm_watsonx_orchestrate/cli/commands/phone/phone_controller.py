@@ -741,6 +741,9 @@ class PhoneController:
                 logger.error(f"Agent not found: {agent_name}")
                 sys.exit(1)
 
+            # Dual-path check: nested "config.control_plane_only" (standard shape) then flat
+            # top-level key (legacy shape).  Nested takes precedence; we assume the API never
+            # returns contradictory values across both paths simultaneously.
             if agent_spec.get("config", {}).get("control_plane_only", False) or agent_spec.get("control_plane_only", False):
                 logger.error(f"Cannot attach phone configuration to agent '{agent_name}': agent is registered for control plane only.")
                 sys.exit(1)

@@ -57,6 +57,12 @@ def get_agent_id_by_name(agent_name: str) -> str:
         sys.exit(1)
     
     agent = all_agents[0]
+    # Dual-path check: the API may return control_plane_only nested under "config" (standard
+    # shape) or at the top level (flat legacy shape).  The nested path is checked first; the
+    # flat fallback handles older API responses.  The ExternalAgentSpec validator normalises
+    # both shapes into the nested form during deserialisation, but these guards operate on raw
+    # dicts and therefore bypass that validator.  We assume the API never returns contradictory
+    # values (nested=False, flat=True) — if both keys are present, nested takes precedence.
     if agent.get("config", {}).get("control_plane_only", False) or agent.get("control_plane_only", False):
         logger.error(f"Cannot start chat session with agent '{agent_name}': agent is registered for control plane only.")
         sys.exit(1)

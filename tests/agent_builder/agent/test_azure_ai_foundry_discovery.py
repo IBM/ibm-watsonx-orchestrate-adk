@@ -200,6 +200,12 @@ class TestConvertToWxoExternalAgentDict:
         )
         assert result["description"] == "Microsoft Azure AI Foundry agent: Sales Assistant"
 
+    def test_convert_defaults_control_plane_only_to_true(self):
+        result = AzureAIFoundryDiscoveryService.convert_to_wxo_external_agent_dict(
+            FAKE_AGENT_1, FAKE_ENDPOINT, FAKE_PROJECT
+        )
+        assert result["config"] == {"control_plane_only": True}
+
     def test_convert_validates_as_external_agent(self):
         """Converted dict passes ExternalAgent.model_validate() without raising."""
         result = AzureAIFoundryDiscoveryService.convert_to_wxo_external_agent_dict(
@@ -208,6 +214,7 @@ class TestConvertToWxoExternalAgentDict:
         agent = ExternalAgent.model_validate(result)
         assert agent.name == "customer_support"
         assert agent.provider.value == "azure_ai_foundry"
+        assert agent.config.control_plane_only is True
 
     def test_convert_name_truncated_to_64_chars(self):
         """Names longer than 64 characters are truncated."""

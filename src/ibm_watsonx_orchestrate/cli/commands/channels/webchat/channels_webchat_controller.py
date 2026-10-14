@@ -69,6 +69,9 @@ class ChannelsWebchatController:
             logger.error(f"No agent found with the name '{agent_name}'")
             exit(1)
         agent = existing_native_agents[0]
+        # Dual-path check: nested "config.control_plane_only" (standard shape) then flat
+        # top-level key (legacy shape).  Nested takes precedence; we assume the API never
+        # returns contradictory values across both paths simultaneously.
         if agent.get("config", {}).get("control_plane_only", False) or agent.get("control_plane_only", False):
             logger.error(f"Cannot create webchat for agent '{agent_name}': agent is registered for control plane only.")
             exit(1)

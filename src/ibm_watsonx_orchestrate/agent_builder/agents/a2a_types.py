@@ -19,7 +19,7 @@ class AgentCard(BaseModel):
         self,
         agent_name: Optional[str] = None,
         app_id: Optional[str] = None,
-        control_plane_only: Optional[bool] = None,
+        control_plane_only: bool = True,
     ) -> Dict[str, Any]:
         """
         Convert AgentCard to WxO external agent specification dictionary.
@@ -27,13 +27,14 @@ class AgentCard(BaseModel):
         Args:
             agent_name: Override agent name (defaults to card name)
             app_id: Connection app_id for authentication (optional)
-            control_plane_only: Whether the agent is registered for control plane only (optional)
+            control_plane_only: Whether the agent is registered for control plane only (default: True)
             
         Returns:
             Dictionary matching WxO external agent YAML structure
         """
         
         final_name = agent_name or self.name.lower().replace(" ", "_")
+        cpo = control_plane_only if control_plane_only is not None else True
         
         # Build the minimal external agent spec dictionary
         spec = {
@@ -44,15 +45,13 @@ class AgentCard(BaseModel):
             "provider": "external_chat/A2A/0.3.0",  # A2A protocol version
             "description": self.description,
             "api_url": self.url,
+            "config": {
+                "control_plane_only": cpo,
+            },
         }
         
         # Add app_id if provided (indicates authenticated agent)
         if app_id:
             spec["app_id"] = app_id
-        
-        if control_plane_only is not None:
-            spec["config"] = {
-                "control_plane_only": control_plane_only,
-            }
         
         return spec
