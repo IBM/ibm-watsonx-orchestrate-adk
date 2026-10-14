@@ -228,7 +228,7 @@ def models_add(
         List[CapabilityType],
         typer.Option(
             '--capabilities', '-c',
-            help='The capabilities supported by the model'
+            help='The capabilities supported by the model (repeatable flag)'
         )
     ] = None,
 ):
@@ -248,7 +248,7 @@ def models_add(
         provider_config_dict = provider_config_dict,
         model_type=type,
         app_id=app_id,
-        capabilities=capabilities
+        capabilities=capabilities,
     )
     models_controller.publish_or_update_models(model=model, skip_validation=skip_validation)
 

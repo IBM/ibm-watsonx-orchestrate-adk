@@ -201,6 +201,7 @@ class ProviderConfig(BaseModel):
 
         return ProviderConfig.model_validate(old_config_dict)
 
+
 class CapabilityType(str, Enum):
     json_output = "json_output"
     image_input = "image_input"
@@ -208,6 +209,7 @@ class CapabilityType(str, Enum):
     audio_input = "audio_input"
     document_input = "document_input"
     log_prob_output = "log_prob_output"
+
 
 class VirtualModel(BaseModel):
     model_config = ConfigDict(extra='allow')
@@ -245,6 +247,7 @@ class ListVirtualModel(BaseModel):
     tags: Optional[List[str]] = None
     model_type: Optional[str] = None
     connection_id: Optional[str] = None
+    capabilities: Optional[List[CapabilityType]] = None
 
 
 class ModelConfig(BaseModel):

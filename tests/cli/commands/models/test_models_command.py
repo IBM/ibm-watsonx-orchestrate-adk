@@ -1,8 +1,10 @@
 from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 import pytest
+from typer.testing import CliRunner
 from unittest.mock import patch
 
 from ibm_watsonx_orchestrate.cli.commands.models import models_command
+from ibm_watsonx_orchestrate.cli.commands.models.models_command import models_app
 from ibm_watsonx_orchestrate.agent_builder.models.types import ModelType
 
 class TestModelList:
@@ -156,6 +158,55 @@ class TestModelsAdd:
 
             create_model_mock.assert_not_called()
             publish_mock.assert_not_called()
+
+class TestModelsAddCliRunner:
+    """CliRunner tests that exercise Typer's enum validation for --capabilities / -c."""
+
+    runner = CliRunner()
+
+    def test_models_add_invalid_capability_rejected(self):
+        """Passing an unknown capability value must produce a non-zero exit code."""
+        result = self.runner.invoke(
+            models_app,
+            [
+                "add",
+                "--name", "openai/gpt-4o",
+                "-c", "bogus",
+            ],
+        )
+        assert result.exit_code != 0
+
+    def test_models_add_valid_capabilities_accepted(self):
+        """Passing two valid capability values via -c must succeed (exit 0)."""
+        with patch(
+            "ibm_watsonx_orchestrate.cli.commands.models.models_controller.ModelsController.create_model"
+        ) as create_mock, patch(
+            "ibm_watsonx_orchestrate.cli.commands.models.models_controller.ModelsController.publish_or_update_models"
+        ) as publish_mock:
+            create_mock.return_value = "Model"
+
+            result = self.runner.invoke(
+                models_app,
+                [
+                    "add",
+                    "--name", "openai/gpt-4o",
+                    "-c", "json_output",
+                    "-c", "image_input",
+                ],
+            )
+
+        assert result.exit_code == 0, result.output
+        create_mock.assert_called_once_with(
+            name="openai/gpt-4o",
+            description=None,
+            display_name=None,
+            provider_config_dict={},
+            model_type=ModelType.CHAT,
+            app_id=None,
+            capabilities=[CapabilityType.json_output, CapabilityType.image_input],
+        )
+        publish_mock.assert_called_once_with(model="Model", skip_validation=False)
+
 
 class TestModelsRemove:
     def test_models_remove(self):

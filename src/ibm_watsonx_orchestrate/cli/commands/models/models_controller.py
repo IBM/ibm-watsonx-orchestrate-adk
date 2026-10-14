@@ -4,7 +4,6 @@ import io
 import zipfile
 import sys
 import json
-from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 import yaml
 import importlib
 import inspect
@@ -34,6 +33,7 @@ from ibm_watsonx_orchestrate.cli.commands.connections.connections_controller imp
 from ibm_watsonx_orchestrate.utils.environment import EnvService
 from ibm_watsonx_orchestrate.cli.common import ListFormats, rich_table_to_markdown
 from ibm_watsonx_orchestrate.utils.utils import check_file_in_zip
+from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 from ibm_watsonx_orchestrate_core.types.spec.types import SpecVersion
 from ibm_watsonx_orchestrate_clients.models.models_client import CUSTOM_MODEL_TAG, DEFAULT_MODEL_TAG, \
     LLM_DISALLOWED_BY_ADMIN_TAG, RECOMMENDED_LLM_TAG, PREMIER_LLM_TAG
