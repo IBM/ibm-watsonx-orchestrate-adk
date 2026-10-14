@@ -3,7 +3,6 @@ from typing import List
 import json
 import sys
 
-from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 import typer
 from typing_extensions import Annotated
 
@@ -11,6 +10,7 @@ from ibm_watsonx_orchestrate.agent_builder.models.types import ModelType
 from ibm_watsonx_orchestrate.agent_builder.model_policies.types import  ModelPolicyStrategyMode
 from ibm_watsonx_orchestrate.cli.commands.models.models_controller import ModelsController, \
     PREMIER_MODEL_WARNING_MSG_PREFIX
+from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 
 logger = logging.getLogger(__name__)
 models_app = typer.Typer(no_args_is_help=True)

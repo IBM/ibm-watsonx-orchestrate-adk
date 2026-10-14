@@ -1,4 +1,3 @@
-from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 import pytest
 from typer.testing import CliRunner
 from unittest.mock import patch
@@ -6,6 +5,7 @@ from unittest.mock import patch
 from ibm_watsonx_orchestrate.cli.commands.models import models_command
 from ibm_watsonx_orchestrate.cli.commands.models.models_command import models_app
 from ibm_watsonx_orchestrate.agent_builder.models.types import ModelType
+from ibm_watsonx_orchestrate_core.types.models.types import CapabilityType
 
 class TestModelList:
     def test_model_list(self):
