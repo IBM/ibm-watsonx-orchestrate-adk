@@ -254,6 +254,7 @@ class ToolSpec(BaseModel):
     response_format: ToolResponseFormat = ToolResponseFormat.CONTENT
     workspace: Optional[str] = Field(None, description="Workspace name (will be resolved to workspace_id)")
     category: Optional[str] = None
+    supported_channels: Optional[List[str]] = None
     # Catalog-only fields (partner-native-tool.schema.json)
     kind: Optional[str] = None
     version: Optional[str] = None

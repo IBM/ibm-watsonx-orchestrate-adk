@@ -35,3 +35,6 @@ account_sid: ${TWILIO_ACCOUNT_SID}
 # Required: Your Twilio Auth Token
 # Generate this from your Twilio Console
 twilio_authentication_token: ${TWILIO_AUTH_TOKEN}
+
+# Optional: Use Go runtime v2 chat completions for this channel (default: false)
+use_v2_chat_completions: false
