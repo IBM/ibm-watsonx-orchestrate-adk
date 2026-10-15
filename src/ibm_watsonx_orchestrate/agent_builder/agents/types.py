@@ -377,6 +377,7 @@ def validate_customer_care_fields(values: dict):
 class ExternalAgentConfig(BaseModel):
     hidden: Optional[bool] = False
     enable_cot: Optional[bool] = False
+    control_plane_only: Optional[bool] = False
 
 class ExternalAgentSpec(BaseAgentSpec):
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -401,6 +402,9 @@ class ExternalAgentSpec(BaseAgentSpec):
             values["config"] = {}
             values["config"]["enable_cot"] = values.get("enable_cot", False)
             values["config"]["hidden"] = values.get("hidden", False)
+            values["config"]["control_plane_only"] = values.get("control_plane_only", False)
+        elif isinstance(values.get("config"), dict) and "control_plane_only" not in values["config"] and "control_plane_only" in values:
+            values["config"]["control_plane_only"] = values.get("control_plane_only", False)
         return validate_external_agent_fields(values)
 
     @model_validator(mode="after")

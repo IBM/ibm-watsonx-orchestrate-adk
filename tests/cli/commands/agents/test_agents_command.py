@@ -86,6 +86,22 @@ class TestAgentCreate:
             )
             publish_mock.assert_called_once()
 
+    def test_create_external_agent_control_plane_only(self):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.generate_agent_spec") as generate_mock, \
+             patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.publish_or_update_agents") as publish_mock:
+            agents_command.agent_create(
+                name="test_ext",
+                kind=AgentKind.EXTERNAL,
+                description="test_ext_agent",
+                api_url="https://api.example.com",
+                llm="test_llm",
+                control_plane_only=True,
+            )
+            generate_mock.assert_called_once()
+            call_kwargs = generate_mock.call_args[1]
+            assert call_kwargs["config"] == {"control_plane_only": True}
+            publish_mock.assert_called_once()
+
     def test_create_native_agent_planner(self):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.generate_agent_spec") as generate_mock, \
              patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.publish_or_update_agents") as publish_mock:

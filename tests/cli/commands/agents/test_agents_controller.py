@@ -696,6 +696,16 @@ class TestParseCreateExternalArgs:
         )
         assert parsed_args["custom_agents_metadata"] == metadata
 
+    def test_parse_create_external_args_control_plane_only(self):
+        parsed_args = parse_create_external_args(
+            name="test_external_agent",
+            kind=AgentKind.EXTERNAL,
+            description="desc",
+            api_url="https://someurl.com",
+            config={"control_plane_only": True},
+        )
+        assert parsed_args["config"] == {"control_plane_only": True}
+
 
 class TestParseCreateAssistantArgs:
     def test_parse_create_assistant_args(self):
@@ -923,6 +933,18 @@ class TestAgentsControllerGenerateAgentSpec:
         assert agent.config == ExternalAgentConfig(**mock_config)
         assert agent.nickname == self.mock_nickname
         assert agent.app_id == mock_app_id
+
+    def test_generate_external_agent_spec_control_plane_only(self):
+        mock_api_url = "https://someurl.com"
+        mock_config = {"control_plane_only": True}
+        agent = AgentsController.generate_agent_spec(
+            name=self.mock_agent_name,
+            kind=AgentKind.EXTERNAL,
+            description=self.mock_agent_description,
+            api_url=mock_api_url,
+            config=mock_config
+        )
+        assert agent.config.control_plane_only is True
     
     def test_generate_assistant_agent_spec(self):
         mock_config = {"api_version": "2021-11-27", "assistant_id": "test_id", "crn": "test_crn", "instance_url": "test_instance_url", "environment_id": "test_env", "app_id": "test_app_id"}

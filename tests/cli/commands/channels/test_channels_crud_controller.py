@@ -76,6 +76,16 @@ class TestGetAgentIdByName:
             with pytest.raises(SystemExit):
                 controller.get_agent_id_by_name("test_agent")
 
+    def test_get_agent_id_control_plane_only(self, controller, mock_agent_client):
+        """Test control_plane_only agent raises SystemExit on channel binding."""
+        mock_agent_client.get_draft_by_name.return_value = [
+            {"id": "agent-123", "name": "test_agent", "config": {"control_plane_only": True}}
+        ]
+
+        with patch.object(controller, 'get_agent_client', return_value=mock_agent_client):
+            with pytest.raises(SystemExit):
+                controller.get_agent_id_by_name("test_agent")
+
 
 class TestImportChannel:
     """Tests for import_channel() method."""

@@ -37,6 +37,10 @@ class AgentConfig(BaseModel):
         default=False,
         description="Should the agent display chain of thought reasoning"
     )
+    control_plane_only: bool = Field(
+        default=False,
+        description="Whether the agent is registered for control plane only"
+    )
 
 class CreateAgentOptions(BaseModel):
     name: str = Field(
