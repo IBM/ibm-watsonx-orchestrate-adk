@@ -310,6 +310,8 @@ class TestPromptTune:
                 patch(
                     "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.read_agent_yaml_and_publish_to_runtime") as mock_read_agent_yaml_and_publish_to_runtime, \
                 patch(
+                    "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_native_client") as mock_get_native_client, \
+                patch(
                     "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_agent_builder_client") as mock_get_agent_builder_client, \
                 patch("ibm_watsonx_orchestrate.agent_builder.agents.types.ModelsController") as mock_models_controller:
             mock_controller_instance = MagicMock()
@@ -346,6 +348,8 @@ class TestPromptTune:
                     "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_agent_details") as mock_get_agent_details, \
                 patch(
                     "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.read_agent_yaml_and_publish_to_runtime") as mock_read_agent_yaml_and_publish_to_runtime, \
+                patch(
+                    "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_native_client") as mock_get_native_client, \
                 patch(
                     "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.AgentsController.reference_agent_dependencies") as mock_reference_agent_dependencies, \
                 patch(
@@ -538,6 +542,10 @@ class TestRefineAgentWithChat:
             patch(
                 "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_knowledge_bases_client") as mock_get_kb_client, \
             patch(
+                "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_native_client") as mock_get_native_client, \
+            patch(
+                "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_threads_client") as mock_get_threads_client, \
+            patch(
                 "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.AgentsController.reference_collaborators") as mock_reference_collaborators, \
             patch("ibm_watsonx_orchestrate.agent_builder.agents.types.ModelsController") as mock_models_controller):
             mock_controller_instance = MagicMock()
@@ -558,8 +566,10 @@ class TestRefineAgentWithChat:
             mock_get_agent.collaborators = []
 
             mock_get_all_agents.return_value = {"test_agent": 123}
-            mock_get_all_threads.return_value = self.mock_get_all_threads_response
-            mock_get_threads_messages.return_value = self.mock_get_threads_messages_response
+            mock_mock_threads = MagicMock()
+            mock_mock_threads.get_all_threads.return_value = self.mock_get_all_threads_response
+            mock_mock_threads.get_threads_messages.return_value = self.mock_get_threads_messages_response
+            mock_get_threads_client.return_value = mock_mock_threads
 
             mock_get_cpe_client.return_value = MockCPEClient(
                 refine_with_chat_response=self.refine_with_chat_response
@@ -578,7 +588,7 @@ class TestRefineAgentWithChat:
             )
             mock_input.assert_called()
             mock_get_all_agents.assert_called()
-            mock_get_all_threads.assert_called()
+            mock_mock_threads.get_all_threads.assert_called()
             mock_persist_record.assert_called()
 
     def test_refine_agent_with_chats_dry_run(self):
@@ -603,6 +613,10 @@ class TestRefineAgentWithChat:
                 "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_tool_client") as mock_get_tool_client, \
             patch(
                 "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_knowledge_bases_client") as mock_get_kb_client, \
+            patch(
+                "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_native_client") as mock_get_native_client, \
+            patch(
+                "ibm_watsonx_orchestrate.cli.commands.agents.ai_builder.ai_builder_controller.get_threads_client") as mock_get_threads_client, \
             patch("ibm_watsonx_orchestrate.agent_builder.agents.types.ModelsController") as mock_models_controller):
             mock_controller_instance = MagicMock()
             mock_controller_instance.formatted_list_all.return_value = MOCK_MODEL_LIST_RESPONSE
@@ -622,8 +636,10 @@ class TestRefineAgentWithChat:
 
             mock_reference_collaborators.return_value = mock_get_agent
             mock_get_all_agents.return_value = {"test_agent": 123}
-            mock_get_all_threads.return_value = self.mock_get_all_threads_response
-            mock_get_threads_messages.return_value = self.mock_get_threads_messages_response
+            mock_mock_threads = MagicMock()
+            mock_mock_threads.get_all_threads.return_value = self.mock_get_all_threads_response
+            mock_mock_threads.get_threads_messages.return_value = self.mock_get_threads_messages_response
+            mock_get_threads_client.return_value = mock_mock_threads
 
             mock_get_cpe_client.return_value = MockCPEClient(
                 refine_with_chat_response=self.refine_with_chat_response
@@ -642,5 +658,5 @@ class TestRefineAgentWithChat:
             )
             mock_input.assert_called()
             mock_get_all_agents.assert_called()
-            mock_get_all_threads.assert_called()
+            mock_mock_threads.get_all_threads.assert_called()
             mock_persist_record.assert_not_called()

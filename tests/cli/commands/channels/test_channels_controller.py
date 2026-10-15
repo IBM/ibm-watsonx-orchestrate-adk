@@ -120,6 +120,17 @@ class TestChannelController:
         agent_id = controller.get_agent_id("test-agent")
         assert agent_id == "mocked-agent-id"
 
+    @mock.patch("ibm_watsonx_orchestrate.cli.commands.channels.webchat.channels_webchat_controller.instantiate_client")
+    def test_get_agent_id_control_plane_only(self, mock_instantiate_client):
+        import pytest
+        mock_client = mock.Mock()
+        mock_client.get_draft_by_name.return_value = [{"id": "mocked-agent-id", "config": {"control_plane_only": True}}]
+        mock_instantiate_client.return_value = mock_client
+
+        controller = ChannelsWebchatController("test-agent", "draft")
+        with pytest.raises(SystemExit):
+            controller.get_agent_id("test-agent")
+
     @mock.patch("ibm_watsonx_orchestrate.cli.commands.channels.webchat.channels_webchat_controller.is_local_dev")
     @mock.patch("ibm_watsonx_orchestrate.cli.commands.channels.webchat.channels_webchat_controller.is_saas_env")
     @mock.patch("ibm_watsonx_orchestrate.cli.commands.channels.webchat.channels_webchat_controller.instantiate_client")

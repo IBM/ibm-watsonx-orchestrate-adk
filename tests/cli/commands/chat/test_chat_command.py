@@ -2,7 +2,7 @@ import tempfile
 import pytest
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from ibm_watsonx_orchestrate.cli.commands.chat import chat_command
 
 class TestChatStart:
@@ -145,6 +145,16 @@ class TestChatAsk:
             mock_run_client.wait_for_run_completion.assert_called_once_with("run-123")
             mock_threads_client.get_thread_messages.assert_called_once_with("thread-456")
     
+    def test_chat_ask_control_plane_only_agent(self):
+        """Test chat ask against a control_plane_only agent exits with error."""
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_helper.instantiate_client") as mock_instantiate:
+            mock_client = Mock()
+            mock_client.get_draft_by_name.return_value = [{"id": "agent-789", "name": "cpo-agent", "config": {"control_plane_only": True}}]
+            mock_instantiate.return_value = mock_client
+
+            with pytest.raises(SystemExit):
+                chat_command.chat_ask(agent_name="cpo-agent")
+
     def test_chat_ask_with_two_questions(self):
         """Test that thread_id is maintained across multiple exchanges."""
         with patch("ibm_watsonx_orchestrate.cli.commands.chat.chat_controller.create_run_client") as mock_create_client, \
@@ -250,6 +260,7 @@ class TestChatAsk:
     def test_chat_ask_handles_failed_run(self, caplog):
         """Test handling of failed run status."""
         with patch("ibm_watsonx_orchestrate.cli.commands.chat.chat_controller.create_run_client") as mock_create_client, \
+             patch("ibm_watsonx_orchestrate.cli.commands.chat.chat_controller.create_threads_client") as mock_create_threads, \
              patch("ibm_watsonx_orchestrate.cli.commands.chat.chat_controller.Prompt.ask") as mock_prompt, \
              patch("ibm_watsonx_orchestrate.cli.commands.chat.chat_controller.get_agent_id_by_name") as mock_get_agent_id:
             

@@ -560,6 +560,25 @@ class TestPhoneControllerAttachments:
         mock_agent_client.get_draft_by_id.assert_called_once_with("agent-456")
         assert "Successfully attached" in caplog.text
 
+    def test_attach_agent_control_plane_only(self, mock_phone_controller_is_local, mock_common_is_local, phone_controller, mock_phone_client, mock_agent_client, sample_phone_config_response, caplog):
+        """Test attaching a control_plane_only agent raises SystemExit."""
+        phone_controller.phone_client = mock_phone_client
+        phone_controller.agent_client = mock_agent_client
+        mock_phone_client.get_phone_channel.return_value = sample_phone_config_response
+        mock_agent_client.get_draft_by_id.return_value = {
+            "id": "agent-456",
+            "name": "test_agent",
+            "voice_configuration_id": "voice-config-123",
+            "config": {
+                "control_plane_only": True
+            }
+        }
+
+        with pytest.raises(SystemExit):
+            phone_controller.attach_agent_to_config(
+                "phone-123", "agent-456", "env-789", "test_agent", "draft"
+            )
+
     def test_attach_agent_already_attached(self, mock_phone_controller_is_local, mock_common_is_local, phone_controller, mock_phone_client, mock_agent_client, caplog):
         """Test attaching an agent that's already attached."""
         phone_controller.phone_client = mock_phone_client
