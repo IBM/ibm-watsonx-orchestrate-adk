@@ -1,6 +1,7 @@
 import logging
 import sys
 
+from ibm_watsonx_orchestrate.cli.commands.channels.channels_common import is_control_plane_only
 from ibm_watsonx_orchestrate.client.agents.agent_client import AgentClient
 from ibm_watsonx_orchestrate.client.agents.external_agent_client import ExternalAgentClient
 from ibm_watsonx_orchestrate.client.agents.assistant_agent_client import AssistantAgentClient
@@ -57,13 +58,7 @@ def get_agent_id_by_name(agent_name: str) -> str:
         sys.exit(1)
     
     agent = all_agents[0]
-    # Dual-path check: the API may return control_plane_only nested under "config" (standard
-    # shape) or at the top level (flat legacy shape).  The nested path is checked first; the
-    # flat fallback handles older API responses.  The ExternalAgentSpec validator normalises
-    # both shapes into the nested form during deserialisation, but these guards operate on raw
-    # dicts and therefore bypass that validator.  We assume the API never returns contradictory
-    # values (nested=False, flat=True) — if both keys are present, nested takes precedence.
-    if agent.get("config", {}).get("control_plane_only", False) or agent.get("control_plane_only", False):
+    if is_control_plane_only(agent):
         logger.error(f"Cannot start chat session with agent '{agent_name}': agent is registered for control plane only.")
         sys.exit(1)
 
