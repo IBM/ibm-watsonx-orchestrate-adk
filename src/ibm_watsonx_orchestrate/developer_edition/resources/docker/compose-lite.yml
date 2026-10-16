@@ -66,13 +66,13 @@ services:
       SUFFIXLIST: ${CM_SUFFIXLIST:-[]}
       BACKEND_BASE_URL: http://localhost:3001
       CALLBACK_URL: ${OAUTH_REDIRECT_URL:-http://localhost:3001/auth/oauth2/callback}
-      WXCO_C_FEATURES: '{"feature-45580":1, "feature-38924":1, "ENABLE_KB_MIGRATION":1}'
+      WXCO_C_FEATURES: '{"feature-45580":1, "feature-38924":1, "ENABLE_KB_MIGRATION":1, "ENABLE_VOICE_WEBHOOK_MIGRATION":1}'
       NODE_EXTRA_CA_CERTS: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
-      ALLOWED_SECURITY_SCHEMA: '["api_key_auth", "bearer_token", "basic_auth", "key_value_creds"]'
-      ALLOWED_AUTH_TYPE: '["oauth2_auth_code", "oauth2_password", "oauth2_client_creds", "oauth_on_behalf_of_flow", "oauth2_token_exchange", "oauth2_direct_accesstoken", "oauth2_jwt_bearer"]'
-      ALLOWED_COMPONENT_LIST: '["knowledge","ootb"]'
+      ALLOWED_SECURITY_SCHEMA: '["api_key_auth", "bearer_token", "basic_auth", "key_value_creds", "oauth2", "aws_sts", "aws_iam"]'
+      ALLOWED_AUTH_TYPE: '["oauth2_auth_code", "oauth2_password", "oauth2_client_creds", "oauth_on_behalf_of_flow", "oauth2_token_exchange", "oauth2_direct_accesstoken", "oauth2_jwt_bearer", "aws_sts_assume_role"]'
+      ALLOWED_COMPONENT_LIST: '["knowledge","ootb","confluent_event_stream","voice_webhook"]'
       ALLOWED_JWT_ALGORITHMS: '["RS256","RS384","RS512"]'
-      MASK_KEYS: "client_id,client_secret,private_key,private_key_password"
+      MASK_KEYS: "client_id,client_secret,private_key,private_key_password,aws_role_arn"
     ports:
       - 3001:3001
   
@@ -89,8 +89,8 @@ services:
       WXO_SERVER_URL: http://localhost:4321
       TENANT_ID: ${REACT_APP_TENANT_ID}
       WXO_CHAT_URL: http://localhost:3000
-      WXCO_C_FEATURES: '{"feature-41110":1,"feature-38924":0,"feature-45580":1,"enableCustomCredentials":1}'
-      CONNECTION_PILLS: "custom,knowledge"
+      WXCO_C_FEATURES: '{"feature-75004":1,"feature-67512":1,"feature-41110":1,"feature-38924":0,"feature-45580":1,"isOnPremforsso":1,"feature-45050":1,"feature-62972":1,"feature-68187":1,"feature-51389":1,"feature-51387":1,"feature-confluent-on-prem":0,"feature-confluent-validate-creds":1}'
+      CONNECTION_PILLS: "custom,knowledge,preBuild,voice_webhook,dataStream"
     ports:
      - "3412:3412"
     networks:
