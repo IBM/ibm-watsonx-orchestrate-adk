@@ -35,7 +35,9 @@ from ibm_watsonx_orchestrate.agent_builder.agents import (
     AgentKind,
     SpecVersion,
     AgentRestrictionType,
-    AgentStyle
+    AgentStyle,
+    ExternalAgentAuthScheme,
+    AgentProvider
 )
 from ibm_watsonx_orchestrate.agent_builder.agents.types import validation_context
 from ibm_watsonx_orchestrate.cli.workspace_context import get_active_workspace_name, should_use_workspaces
@@ -210,11 +212,15 @@ def parse_create_external_args(name: str, kind: AgentKind, description: str | No
         "description": description,
         "title": args.get("title"),
         "api_url": args.get("api_url"),
-        "auth_scheme": args.get("auth_scheme"),
+        "auth_scheme": args.get("auth_scheme") or ExternalAgentAuthScheme.NONE,
         "auth_config": args.get("auth_config", {}),
-        "provider": args.get("provider"),
+        "provider": args.get("provider") or AgentProvider.EXT_CHAT,
         "tags": args.get("tags", []),
         "chat_params": args.get("chat_params", {}),
+        # The "config" dict is pre-populated by the CLI layer (agents_command.py) before this
+        # function is called.  It may carry "control_plane_only" (set via --control-plane-only /
+        # --no-control-plane-only) and "hidden" / "enable_cot" flags.  Do not strip or replace
+        # this dict — pass it through as-is so those values reach the agent creation API.
         "config": args.get("config", {}),
         "nickname": args.get("nickname"),
         "app_id": args.get("app_id"),
@@ -2292,7 +2298,7 @@ class AgentsController:
                         "Tags": {},
                         "API URL": {"overflow": "fold"},
                         "Chat Params": {},
-                        "Config": {},
+                        "CP Only": {"justify": "center"},
                         "Nickname": {},
                         "App ID": {"overflow": "fold"},
                         "ID": {"overflow": "fold"}
@@ -2307,6 +2313,8 @@ class AgentsController:
 
                     for agent in resolved_external_agents:
                         agent_name = self._format_agent_display_name(agent)
+                        cp_only = agent.config.control_plane_only if agent.config else False
+                        cp_only_str = "[green bold]✔[/green bold]" if cp_only else "[dim]-[/dim]"
                         row = [
                             agent_name,
                             agent.title,
@@ -2314,7 +2322,7 @@ class AgentsController:
                             ", ".join(agent.tags or []),
                             agent.api_url,
                             json.dumps(agent.chat_params),
-                            str(agent.config),
+                            cp_only_str,
                             agent.nickname,
                             agent.app_id,
                             agent.id,
@@ -3070,6 +3078,7 @@ class AgentsController:
         endpoint: str = ".well-known/agent-card.json",
         agent_name: Optional[str] = None,
         app_id: Optional[str] = None,
+        control_plane_only: Optional[bool] = None,
     ) -> None:
         """
         Discover an A2A agent from a well-known URI and import it directly.
@@ -3079,6 +3088,7 @@ class AgentsController:
             endpoint: Well-known endpoint path for the agent card
             agent_name: Override agent name (defaults to name from agent card)
             app_id: Connection app_id for authentication (optional)
+            control_plane_only: Whether the agent is registered for control plane only
         """
         
         # Sanitize agent_name if provided
@@ -3093,7 +3103,8 @@ class AgentsController:
                     base_url=base_url,
                     endpoint=endpoint,
                     agent_name=agent_name,
-                    app_id=app_id
+                    app_id=app_id,
+                    control_plane_only=control_plane_only,
                 )
                 
                 discovered_name = wxo_spec.get('name', 'unknown')
@@ -3122,6 +3133,7 @@ class AgentsController:
         app_id: Optional[str],
         agents: Optional[List[str]],
         yes: bool = False,
+        control_plane_only: Optional[bool] = None,
     ) -> None:
         """Discover Google Vertex AI agents and register them to WXO.
 
@@ -3200,7 +3212,7 @@ class AgentsController:
                     project_id, location,
                 )
                 raw_agents = svc.list_agents(project_id, location, service_account_json)
-                wxo_specs = svc.discover_and_convert(raw_agents, agents, location)
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, location, control_plane_only=control_plane_only)
         except requests.RequestException as e:
             logger.error(f"Failed to list Vertex AI agents: {e}")
             sys.exit(1)
@@ -3251,6 +3263,7 @@ class AgentsController:
         self,
         app_id: Optional[str],
         agents: Optional[List[str]],
+        control_plane_only: Optional[bool] = None,
     ) -> None:
         """Discover Microsoft Azure AI Foundry agents and register them to WXO.
 
@@ -3318,7 +3331,7 @@ class AgentsController:
                     client_id=client_id,
                     client_secret=client_secret,
                 )
-                wxo_specs = svc.discover_and_convert(raw_agents, agents, endpoint, project_name)
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, endpoint, project_name, control_plane_only=control_plane_only)
         except requests.RequestException as e:
             logger.error(f"Failed to list Azure AI Foundry agents: {e}")
             sys.exit(1)
@@ -3369,6 +3382,7 @@ class AgentsController:
         app_id: Optional[str],
         agents: Optional[List[str]],
         yes: bool = False,
+        control_plane_only: Optional[bool] = None,
     ) -> None:
         """Discover AWS Bedrock agents and register them to WXO.
 
@@ -3433,7 +3447,7 @@ class AgentsController:
                     secret_access_key=secret_access_key,
                     session_token=session_token,
                 )
-                wxo_specs = svc.discover_and_convert(raw_agents, agents, region)
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, region, control_plane_only=control_plane_only)
         except requests.RequestException as e:
             logger.error(f"Failed to list AWS Bedrock agents: {e}")
             sys.exit(1)

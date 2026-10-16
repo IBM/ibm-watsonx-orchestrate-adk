@@ -61,7 +61,7 @@ class TestAgentCard:
         assert "auth_scheme" not in wxo_spec
         assert "auth_config" not in wxo_spec
         assert "chat_params" not in wxo_spec
-        assert "config" not in wxo_spec
+        assert wxo_spec["config"] == {"control_plane_only": True}
     
     def test_authenticated_agent_conversion_with_app_id(self, authenticated_agent_card):
         """Test converting authenticated agent with app_id (should succeed)."""
@@ -87,7 +87,7 @@ class TestAgentCard:
         assert "auth_scheme" not in wxo_spec
         assert "auth_config" not in wxo_spec
         assert "chat_params" not in wxo_spec
-        assert "config" not in wxo_spec
+        assert wxo_spec["config"] == {"control_plane_only": True}
     
     def test_agent_conversion_without_app_id(self, authenticated_agent_card):
         """Test converting agent without app_id (no error, just no app_id in spec)."""

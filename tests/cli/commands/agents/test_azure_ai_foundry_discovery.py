@@ -200,6 +200,7 @@ class TestAgentDiscoverCommandRouting:
         mock_azure.assert_called_once_with(
             app_id="azure-conn",
             agents=None,
+            control_plane_only=None,
         )
 
     @patch.object(AgentsController, "discover_and_register_azure_ai_foundry_agents")
