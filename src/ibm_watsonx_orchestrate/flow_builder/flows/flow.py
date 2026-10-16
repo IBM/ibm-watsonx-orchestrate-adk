@@ -117,7 +117,7 @@ class Flow(Node):
         
         # set agent_conversation_memory_turns_limit for the flow if any
         agent_conversation_memory_turns_limit = kwargs.get("agent_conversation_memory_turns_limit")
-        if agent_conversation_memory_turns_limit:
+        if isinstance(agent_conversation_memory_turns_limit, int):
             self.metadata["agent_conversation_memory_turns_limit"] = agent_conversation_memory_turns_limit
 
         is_customercare_escalation = kwargs.get("is_customercare_escalation")
