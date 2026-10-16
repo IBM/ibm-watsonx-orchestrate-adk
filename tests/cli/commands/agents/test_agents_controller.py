@@ -25,7 +25,7 @@ from ibm_watsonx_orchestrate.cli.commands.connections.connections_controller imp
 from ibm_watsonx_orchestrate.agent_builder.agents import AgentKind, AgentStyle, SpecVersion, Agent, ExternalAgent, AssistantAgent, AgentProvider, ExternalAgentAuthScheme
 from ibm_watsonx_orchestrate.agent_builder.agents.webchat_customizations import AgentPrompt, StarterPrompts, WelcomeContent
 from ibm_watsonx_orchestrate.client.connections.connections_client import GetConnectionResponse
-from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig
+from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig, validation_context
 from ibm_watsonx_orchestrate.client.agents.agent_client import AgentClient, AgentUpsertResponse
 from ibm_watsonx_orchestrate.client.agents.external_agent_client import ExternalAgentClient
 from ibm_watsonx_orchestrate.client.agents.assistant_agent_client import AssistantAgentClient
@@ -413,7 +413,7 @@ class MockAgent:
     def get(self):
         return [self.fake_agent]
     
-    def get_drafts_by_names(self, agents):
+    def get_drafts_by_names(self, agents, **kwargs):
         ids = []
         if not self.skip_deref:
             for agent in agents:
@@ -428,7 +428,7 @@ class MockAgent:
             return [{"name": agent, "id": str(uuid.uuid4())}]
         return []
 
-    def get_drafts_by_ids(self, agent_ids, workspace_id=None):
+    def get_drafts_by_ids(self, agent_ids, workspace_id=None, **kwargs):
         """Mock method for get_drafts_by_ids with optional workspace_id parameter"""
         response = []
         if not self.return_get_drafts_by_ids:
@@ -1308,7 +1308,8 @@ class TestAgentsControllerUpdateAgent:
     def test_update_native_agent(self, native_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
             agent = Agent(**native_agent_content)
-            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            # A spec without an escalation block clears any stored escalation
+            native_client_mock.return_value = MockAgent(expected_agent_spec={**agent.model_dump(exclude_none=True), "escalation": None})
 
             agents_controller.update_agent(agent=agent, agent_id="test")
 
@@ -2224,3 +2225,196 @@ class TestCustomAgentsMetadataRoundTrip:
         agent = Agent.model_validate(self.BASE_SPEC)
         dumped = agent.model_dump(exclude_none=True)
         assert "custom_agents_metadata" not in dumped
+
+
+class TestAgentsControllerEscalation:
+    CONDITION = {
+        "name": "Human requested",
+        "escalation_condition": "The user asks to talk to a human",
+        "condition_id": "human_request",
+    }
+
+    def _agent(self, **kwargs):
+        return Agent(**{
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": "escalating_agent",
+            "description": "Agent with escalation",
+            "llm": "test_llm",
+            "style": AgentStyle.REACT_CORE,
+            **kwargs,
+        })
+
+    def _tool_client(self, tools):
+        client = MagicMock()
+        client.get_drafts_by_names.side_effect = lambda names, **kwargs: [t for t in tools if t["name"] in names]
+        client.get_drafts_by_ids.side_effect = lambda ids, **kwargs: [t for t in tools if t["id"] in ids]
+        return client
+
+    def test_dereference_resolves_the_tool_name_to_an_id(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow", "conditions": [self.CONDITION], "status": "ready"})
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_native_agent_dependencies(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        assert deref.escalation.escalation_tool is None
+        assert deref.escalation.status is None
+        assert deref.tools == ["esc-id"]
+        for call in tool_client.get_drafts_by_names.call_args_list:
+            assert call.kwargs.get("include_escalation") is True
+
+    def test_dereference_exits_when_the_tool_is_missing(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.dereference_escalation(agent)
+
+    def test_dereference_keeps_a_tool_id_given_directly(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        tool_client = self._tool_client([])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_escalation(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        tool_client.get_drafts_by_names.assert_not_called()
+
+    def test_escalation_tool_in_tools_without_a_block_resolves(self):
+        """
+        Escalation workflows are hidden from tool listings, so tool lookups must ask for them.
+        """
+        agent = self._agent(tools=["esc_flow"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_names.side_effect = (
+            lambda names, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_tools(agent)
+
+        assert deref.tools == ["esc-id"]
+
+    def test_reference_resolves_the_tool_id_to_a_name(self):
+        token = validation_context.set("get")
+        try:
+            agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "status": "ready"})
+        finally:
+            validation_context.reset(token)
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            ref = agents_controller.reference_native_agent_dependencies(agent)
+
+        assert ref.tools == ["esc_flow"]
+        assert ref.escalation.escalation_tool == "esc_flow"
+        assert ref.escalation.escalation_tool_id is None
+        assert ref.escalation.status is None
+
+    def test_reference_warns_when_the_tool_is_gone(self, caplog):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            ref = agents_controller.reference_escalation(agent)
+
+        assert ref.escalation.escalation_tool is None
+        assert ref.escalation.enabled is True
+        assert "Failed to find escalation tool" in caplog.text
+
+    def test_exported_spec_has_the_name_and_no_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "conditions": [self.CONDITION], "status": "ready"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([{"name": "esc_flow", "id": "esc-id"}])):
+            content = agents_controller.get_spec_file_content(agent)
+
+        assert content["escalation"] == {"enabled": True, "conditions": [self.CONDITION], "escalation_tool": "esc_flow"}
+
+    def test_create_payload_sends_only_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool": "esc_flow", "escalation_tool_id": "esc-id", "status": "ready"})
+        native_client = MagicMock()
+        native_client.create.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.publish_agent(agent)
+
+        payload = native_client.create.call_args.args[0]
+        assert payload["escalation"] == {"enabled": True, "conditions": [], "escalation_tool_id": "esc-id"}
+
+    def test_update_payload_clears_a_removed_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] is None
+
+    def test_update_payload_keeps_a_set_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "escalation_prompt_override": "Escalate when asked"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] == "Escalate when asked"
+
+    def test_update_payload_clears_a_removed_block(self):
+        agent = self._agent()
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert "escalation" in payload and payload["escalation"] is None
+
+    def test_list_resolves_escalation_tool_names(self):
+        agent = self._agent(tools=["esc-id"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_ids.side_effect = (
+            lambda ids, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            resolved = agents_controller._bulk_resolve_agent_tools([agent])
+
+        assert resolved[0].tools == ["esc_flow"]
+
+
+class TestAgentsControllerEscalationPrompt:
+    PROMPT = {
+        "default": "composed block",
+        "effective": "override block",
+        "is_override": True,
+        "unavailable_reason": None,
+    }
+
+    def _native_client(self, agents, prompt=None):
+        client = MagicMock()
+        client.get_draft_by_name.return_value = agents
+        client.get_escalation_prompt.return_value = prompt or self.PROMPT
+        return client
+
+    def test_get_escalation_prompt(self):
+        client = self._native_client([{"id": "agent-id", "name": "a"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            prompt = agents_controller.get_escalation_prompt("a")
+
+        client.get_escalation_prompt.assert_called_once_with("agent-id")
+        assert prompt == self.PROMPT
+
+    def test_missing_agent_exits(self):
+        with patch.object(AgentsController, "get_native_client", return_value=self._native_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.get_escalation_prompt("a")
+
+    def test_unavailable_reason_is_warned(self, caplog):
+        prompt = {"default": "", "effective": "", "is_override": False, "unavailable_reason": "escalation_disabled"}
+        client = self._native_client([{"id": "agent-id"}], prompt)
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.get_escalation_prompt("a")
+
+        assert "escalation_disabled" in caplog.text
+
+    @pytest.mark.parametrize("show_default, expected", [(False, "override block"), (True, "composed block")])
+    def test_show_escalation_prompt(self, capsys, show_default, expected):
+        client = self._native_client([{"id": "agent-id"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.show_escalation_prompt("a", show_default=show_default)
+
+        assert expected in capsys.readouterr().out

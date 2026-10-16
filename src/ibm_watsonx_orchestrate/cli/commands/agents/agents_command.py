@@ -425,6 +425,20 @@ def export_agent(
     agents_controller = AgentsController()
     agents_controller.export_agent(name=name, kind=kind, output_path=output_file, agent_only_flag=agent_only_flag)
 
+@agents_app.command(name="escalation-prompt", help="Show the escalation prompt injected into a native agent. Copy it as a starting point for escalation.escalation_prompt_override")
+def escalation_prompt(
+    name: Annotated[
+        str,
+        typer.Option("--name", "-n", help="Name of the native agent"),
+    ],
+    default: Annotated[
+        bool,
+        typer.Option("--default", help="Show the prompt composed from the escalation conditions, even when an override is set"),
+    ] = False,
+):
+    agents_controller = AgentsController()
+    agents_controller.show_escalation_prompt(name=name, show_default=default)
+
 @agents_app.command(name="deploy", help="Deploy Agent")
 def deploy_agent(
     name: Annotated[

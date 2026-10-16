@@ -100,7 +100,7 @@ class MockToolClient:
             assert spec[key] == self.expected[key]
         return {"id": uuid.uuid4()}
 
-    def get(self):
+    def get(self, **kwargs):
         return self.get_response
 
     def update(self, name, spec, skip_workspace_injection=False):
@@ -121,20 +121,21 @@ class MockToolClient:
         self.published_file_path = file_path
         assert file_path.endswith(self.file_path)
 
-    def get_draft_by_name(self, tool_name):
+    def get_draft_by_name(self, tool_name, **kwargs):
+        self.get_draft_by_name_kwargs = kwargs
         if self.get_draft_by_name_response:
             return self.get_draft_by_name_response
         if self.already_existing:
             return [{"name": tool_name, "id": uuid.uuid4()}]
         return []
     
-    def get_drafts_by_names(self, agents):
+    def get_drafts_by_names(self, agents, **kwargs):
         ids = []
         for agent in agents:
             ids.append({"name": agent, "id": str(uuid.uuid4())})
         return ids
     
-    def get_drafts_by_ids(self, tool_ids, workspace_id=None):
+    def get_drafts_by_ids(self, tool_ids, workspace_id=None, **kwargs):
         """Mock method for get_drafts_by_ids with optional workspace_id parameter"""
         ids = []
         for tool_id in tool_ids:
@@ -1774,6 +1775,8 @@ def test_download_tool_python():
 
     assert response is not None
     assert response.content == mock_download_reponse
+    # Escalation workflows are hidden from name lookups unless requested
+    assert tc.client.get_draft_by_name_kwargs == {"include_escalation": True}
 
 def test_download_tool_openapi():
     mock_tool_name = "test_tool"
@@ -1850,7 +1853,7 @@ def test_download_tool_http_500_returns_none_with_warning(caplog):
     mock_response.status_code = 500
 
     class MockToolClientWith500:
-        def get_draft_by_name(self, tool_name):
+        def get_draft_by_name(self, tool_name, **kwargs):
             return [{"name": tool_name, "id": mock_tool_id, "binding": {"flow": {}}}]
 
         def download_tools_artifact(self, tool_id):
@@ -1877,7 +1880,7 @@ def test_download_tool_http_404_flow_returns_none_with_warning(caplog):
     mock_response.status_code = 404
 
     class MockToolClientWith404:
-        def get_draft_by_name(self, tool_name):
+        def get_draft_by_name(self, tool_name, **kwargs):
             return [{"name": tool_name, "id": mock_tool_id, "binding": {"flow": {}}}]
 
         def download_tools_artifact(self, tool_id):
@@ -1903,7 +1906,7 @@ def test_download_tool_http_403_reraises():
     mock_response.status_code = 403
 
     class MockToolClientWith403:
-        def get_draft_by_name(self, tool_name):
+        def get_draft_by_name(self, tool_name, **kwargs):
             return [{"name": tool_name, "id": mock_tool_id, "binding": {"python": {}}}]
 
         def download_tools_artifact(self, tool_id):
@@ -2194,3 +2197,24 @@ def test_export_mcp_flow_tool_get_flow_model_failure_exits_nonzero(caplog):
 
     assert exc_info.value.code != 0
     assert "Could not fetch flow model for MCP flow tool 'my_toolkit:my_flow' (id=mcp_tool_id_123)" in caplog.text
+
+
+def test_tool_list_include_escalation():
+    client = mock.MagicMock()
+    client.get.return_value = []
+    with mock.patch.object(ToolsController, "get_client", return_value=client), \
+         mock.patch('ibm_watsonx_orchestrate.cli.commands.tools.tools_controller.get_connections_client') as conn_client_mock:
+        conn_client_mock.return_value = MockConnectionClient()
+        ToolsController().list_tools(include_escalation=True)
+
+    client.get.assert_called_once_with(include_escalation=True)
+
+
+def test_tool_remove_finds_escalation_tools():
+    client = mock.MagicMock()
+    client.get_draft_by_name.return_value = [{"name": "esc_flow", "id": "esc-id"}]
+    with mock.patch.object(ToolsController, "get_client", return_value=client):
+        ToolsController().remove_tool(name="esc_flow")
+
+    client.get_draft_by_name.assert_called_once_with(tool_name="esc_flow", include_escalation=True)
+    client.delete.assert_called_once_with(tool_id="esc-id")

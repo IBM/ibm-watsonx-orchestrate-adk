@@ -228,6 +228,23 @@ class TestAgentDeploy:
 
             mock.assert_called_once_with(name="test_native_agent")
 
+class TestAgentEscalationPrompt:
+    def test_escalation_prompt(self):
+        with patch(
+            "ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.show_escalation_prompt"
+        ) as mock:
+            agents_command.escalation_prompt(name="test_native_agent")
+
+            mock.assert_called_once_with(name="test_native_agent", show_default=False)
+
+    def test_escalation_prompt_default(self):
+        with patch(
+            "ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.show_escalation_prompt"
+        ) as mock:
+            agents_command.escalation_prompt(name="test_native_agent", default=True)
+
+            mock.assert_called_once_with(name="test_native_agent", show_default=True)
+
 class TestAgentUndeploy:
     def test_agent_deploy(self):
         with patch(

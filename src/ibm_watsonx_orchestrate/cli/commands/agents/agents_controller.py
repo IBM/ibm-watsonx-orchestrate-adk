@@ -17,6 +17,7 @@ import tempfile
 from itertools import chain
 from pathlib import Path
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TypeVar
 
@@ -267,6 +268,25 @@ def get_agent_details(name: str, client: AgentClient | ExternalAgentClient | Ass
             sys.exit(1)
 
     return agent_specs[0]
+
+def _native_agent_payload(agent: Agent, is_update: bool, exclude: Optional[set] = None) -> dict:
+    payload = agent.model_dump(exclude_none=True, exclude=exclude)
+
+    escalation = payload.get("escalation")
+    if escalation is not None:
+        # Name and status are client-side only; the server takes escalation_tool_id
+        escalation.pop("escalation_tool", None)
+        escalation.pop("status", None)
+
+    if is_update:
+        # The server merges PATCHed escalation over the stored value, so a dropped None would
+        # keep the stored value instead of clearing it. The spec is the source of truth.
+        if agent.escalation is None:
+            payload["escalation"] = None
+        else:
+            escalation["escalation_prompt_override"] = agent.escalation.escalation_prompt_override
+
+    return payload
 
 def _raise_guidelines_warning(response: AgentUpsertResponse) -> None:
     if response.warning:
@@ -926,7 +946,7 @@ class AgentsController:
                     tool_names.extend([p.plugin_name for p in plugin_list])
 
         # Fetch ALL tools at once 
-        all_matching_tools = tool_client.get_drafts_by_names(tool_names)
+        all_matching_tools = tool_client.get_drafts_by_names(tool_names, include_escalation=True)
 
         # Validate plugin placement
         if agent.plugins is not None:
@@ -1038,7 +1058,7 @@ class AgentsController:
                 )
 
         all_tool_ids = main_tool_ids + plugin_tool_ids
-        matching_tools = tool_client.get_drafts_by_ids(all_tool_ids, workspace_id=workspace_id)
+        matching_tools = tool_client.get_drafts_by_ids(all_tool_ids, workspace_id=workspace_id, include_escalation=True)
 
         id_name_lookup = {}
         for tool in matching_tools:
@@ -1245,7 +1265,7 @@ class AgentsController:
 
         deref_agent = deepcopy(agent)
 
-        matching_tools = tool_client.get_drafts_by_names(list(guideline_tool_names))
+        matching_tools = tool_client.get_drafts_by_names(list(guideline_tool_names), include_escalation=True)
 
         name_id_lookup = {}
         for tool in matching_tools:
@@ -1278,7 +1298,7 @@ class AgentsController:
 
         ref_agent = deepcopy(agent)
 
-        matching_tools = tool_client.get_drafts_by_ids(list(guideline_tool_ids))
+        matching_tools = tool_client.get_drafts_by_ids(list(guideline_tool_ids), include_escalation=True)
 
         id_name_lookup = {}
         for tool in matching_tools:
@@ -1297,6 +1317,56 @@ class AgentsController:
 
         return ref_agent
     
+    def dereference_escalation(self, agent: Agent) -> Agent:
+        escalation = agent.escalation
+        deref_agent = deepcopy(agent)
+        deref_escalation = deref_agent.escalation
+        deref_escalation.status = None
+
+        # Python specs may reference the workflow by id directly
+        if not escalation.escalation_tool:
+            return deref_agent
+
+        tool_client = self.get_tool_client()
+        matching_tools = tool_client.get_drafts_by_names([escalation.escalation_tool], include_escalation=True)
+        if len(matching_tools) > 1:
+            logger.error(f"Duplicate draft entries for escalation tool '{escalation.escalation_tool}'")
+            sys.exit(1)
+        if len(matching_tools) == 0:
+            logger.error(f"Failed to find escalation tool. No tools found with the name '{escalation.escalation_tool}'")
+            sys.exit(1)
+
+        tool_id = matching_tools[0].get("id")
+        deref_escalation.escalation_tool_id = tool_id
+        deref_escalation.escalation_tool = None
+
+        # The server requires the escalation workflow to be attached to the agent
+        if tool_id not in (deref_agent.tools or []):
+            deref_agent.tools = list(deref_agent.tools or []) + [tool_id]
+
+        return deref_agent
+
+    def reference_escalation(self, agent: Agent, workspace_id: Optional[str] = None) -> Agent:
+        ref_agent = deepcopy(agent)
+        ref_escalation = ref_agent.escalation
+        ref_escalation.status = None
+
+        tool_id = ref_escalation.escalation_tool_id
+        ref_escalation.escalation_tool_id = None
+        if not tool_id:
+            return ref_agent
+
+        tool_client = self.get_tool_client()
+        matching_tools = tool_client.get_drafts_by_ids([tool_id], workspace_id=workspace_id, include_escalation=True)
+        name = next((t.get("name") for t in matching_tools if t.get("id") == tool_id), None)
+        if not name:
+            # Keep going so exports of other resources still succeed
+            logger.warning(f"Failed to find escalation tool. No tools found with the id '{tool_id}'")
+            return ref_agent
+
+        ref_escalation.escalation_tool = name
+        return ref_agent
+
     def get_voice_config_name_from_id(self, voice_config_id: str) -> str | None:
         client = self.get_voice_configuration_client()
         config = client.get_by_id(voice_config_id)
@@ -1383,6 +1453,8 @@ class AgentsController:
             agent = self.dereference_toolkits(agent)
         if agent.skills and len(agent.skills) > 0:
             agent = self.dereference_skills(agent)
+        if agent.escalation:
+            agent = self.dereference_escalation(agent)
 
         return agent
     
@@ -1399,6 +1471,8 @@ class AgentsController:
             agent = self.reference_toolkits(agent)
         if agent.skills and len(agent.skills):
             agent = self.reference_skills(agent, workspace_id=workspace_id)
+        if agent.escalation:
+            agent = self.reference_escalation(agent, workspace_id=workspace_id)
         return agent
     
     def dereference_external_or_assistant_agent_dependencies(self, agent: ExternalAgent | AssistantAgent) -> ExternalAgent | AssistantAgent:
@@ -1710,7 +1784,7 @@ class AgentsController:
             # Use the client's create method which handles workspace injection
             native_client = self.get_native_client()
             try:
-                response_data = native_client.create(agent.model_dump(exclude_none=True))
+                response_data = native_client.create(_native_agent_payload(agent, is_update=False))
             except ClientAPIException as e:
                 logger.error(f"Failed to create agent: {format_client_api_error(e)}")
                 sys.exit(1)
@@ -1788,7 +1862,7 @@ class AgentsController:
         if isinstance(agent, Agent):
             logger.info(f"Existing Agent '{agent.name}' found. Updating...")
             exclude_fields = {'custom_agent_file_path'} if hasattr(agent, 'custom_agent_file_path') else None
-            response = self.get_native_client().update(agent_id, agent.model_dump(exclude_none=True, exclude=exclude_fields),
+            response = self.get_native_client().update(agent_id, _native_agent_payload(agent, is_update=True, exclude=exclude_fields),
                                                       skip_workspace_injection=skip_workspace_injection)
             _raise_guidelines_warning(response)
 
@@ -2071,7 +2145,7 @@ class AgentsController:
         if not all_tools_ids:
             return new_agents
         
-        all_tools = self._batch_request_resource(self.get_tool_client().get_drafts_by_ids, all_tools_ids)
+        all_tools = self._batch_request_resource(partial(self.get_tool_client().get_drafts_by_ids, include_escalation=True), all_tools_ids)
 
         tool_lut = self._construct_lut_agent_resource(all_tools, "id", "name")
         
@@ -2601,7 +2675,7 @@ class AgentsController:
         tools_controller = ToolsController()
         tools_client = tools_controller.get_client()
         tool_specs = None
-        tool_specs = {t.get('name'):t for t in tools_client.get_drafts_by_names(agent_tools, workspace_id=workspace_id) if t.get('name')}
+        tool_specs = {t.get('name'):t for t in tools_client.get_drafts_by_names(agent_tools, workspace_id=workspace_id, include_escalation=True) if t.get('name')}
 
         for tool_name in agent_tools:
 
@@ -2728,6 +2802,45 @@ class AgentsController:
         
         return True
 
+
+    def get_escalation_prompt(self, name: str) -> dict:
+        native_client = self.get_native_client()
+        existing_native_agents = native_client.get_draft_by_name(name)
+
+        if len(existing_native_agents) > 1:
+            logger.error(f"Multiple native agents with the name '{name}' found. Failed to get escalation prompt")
+            sys.exit(1)
+        if len(existing_native_agents) == 0:
+            logger.error(f"No native agent with the name '{name}' found. Escalation is only supported for native agents")
+            sys.exit(1)
+
+        agent_id = existing_native_agents[0].get("id")
+        try:
+            prompt = native_client.get_escalation_prompt(agent_id)
+        except ClientAPIException as e:
+            logger.error(f"Failed to get escalation prompt for agent '{name}': {format_client_api_error(e)}")
+            sys.exit(1)
+
+        if prompt.get("unavailable_reason"):
+            logger.warning(f"Escalation prompt is unavailable for agent '{name}': {prompt['unavailable_reason']}")
+
+        return prompt
+
+    def show_escalation_prompt(self, name: str, show_default: bool = False) -> None:
+        prompt = self.get_escalation_prompt(name)
+
+        if show_default:
+            title, text = "Default escalation prompt", prompt.get("default")
+        else:
+            source = "override" if prompt.get("is_override") else "composed from conditions"
+            title, text = f"Effective escalation prompt ({source})", prompt.get("effective")
+
+        if text:
+            rich.print(f"[bold]{title}[/bold]")
+            # Plain print so the prompt can be copied into escalation_prompt_override unchanged
+            print(text)
+        else:
+            logger.info(f"Agent '{name}' has no escalation prompt")
 
     def deploy_agent(self, name: str):
         if is_local_dev():

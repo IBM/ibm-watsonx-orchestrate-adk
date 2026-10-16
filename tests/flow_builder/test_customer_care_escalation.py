@@ -337,3 +337,32 @@ def test_non_escalation_flow_tool_has_no_supported_channels():
     spec = json.loads(tool.dumps_spec())
     assert "category" not in spec
     assert "supported_channels" not in spec
+
+
+def test_redeploying_an_escalation_flow_updates_the_existing_tool():
+    """
+    The server hides escalation tools from name lookups unless asked, so
+    without include_escalation a redeploy would try to create a duplicate.
+    """
+    import asyncio
+    from unittest.mock import MagicMock, patch
+    from ibm_watsonx_orchestrate.flow_builder.utils import import_flow_model
+
+    client = MagicMock()
+    client.get_draft_by_name.return_value = [{"id": "existing-id"}]
+    with patch("ibm_watsonx_orchestrate.flow_builder.flows.flow.instantiate_client", return_value=MagicMock()), \
+         patch("ibm_watsonx_orchestrate.flow_builder.utils.is_local_dev", return_value=True), \
+         patch("ibm_watsonx_orchestrate.flow_builder.utils.instantiate_client", return_value=client):
+
+        @flow(name="test_escalation_flow", is_customercare_escalation=True, input_schema=CustomerCareEscalationInput)
+        def my_flow(aflow: Flow = None) -> Flow:
+            """Hands the conversation off to a live agent."""
+            aflow.edge(START, END)
+            return aflow
+
+        tool_id = asyncio.run(import_flow_model(my_flow().to_json()))
+
+    client.get_draft_by_name.assert_called_once_with("test_escalation_flow", include_escalation=True)
+    client.update.assert_called_once()
+    client.create.assert_not_called()
+    assert tool_id == "existing-id"
