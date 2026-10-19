@@ -181,7 +181,7 @@ async def import_flow_model(model):
 
     tool_id = None
     exist = False
-    existing_tools = client.get_draft_by_name(tool.__tool_spec__.name)
+    existing_tools = client.get_draft_by_name(tool.__tool_spec__.name, include_escalation=True)
     if len(existing_tools) > 1:
         raise ValueError(f"Multiple existing tools found with name '{tool.__tool_spec__.name}'. Failed to update tool")
 

@@ -66,13 +66,13 @@ services:
       SUFFIXLIST: ${CM_SUFFIXLIST:-[]}
       BACKEND_BASE_URL: http://localhost:3001
       CALLBACK_URL: ${OAUTH_REDIRECT_URL:-http://localhost:3001/auth/oauth2/callback}
-      WXCO_C_FEATURES: '{"feature-45580":1, "feature-38924":1, "ENABLE_KB_MIGRATION":1}'
+      WXCO_C_FEATURES: '{"feature-45580":1, "feature-38924":1, "ENABLE_KB_MIGRATION":1, "ENABLE_VOICE_WEBHOOK_MIGRATION":1}'
       NODE_EXTRA_CA_CERTS: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
-      ALLOWED_SECURITY_SCHEMA: '["api_key_auth", "bearer_token", "basic_auth", "key_value_creds"]'
-      ALLOWED_AUTH_TYPE: '["oauth2_auth_code", "oauth2_password", "oauth2_client_creds", "oauth_on_behalf_of_flow", "oauth2_token_exchange", "oauth2_direct_accesstoken", "oauth2_jwt_bearer"]'
-      ALLOWED_COMPONENT_LIST: '["knowledge","ootb"]'
+      ALLOWED_SECURITY_SCHEMA: '["api_key_auth", "bearer_token", "basic_auth", "key_value_creds", "oauth2", "aws_sts", "aws_iam"]'
+      ALLOWED_AUTH_TYPE: '["oauth2_auth_code", "oauth2_password", "oauth2_client_creds", "oauth_on_behalf_of_flow", "oauth2_token_exchange", "oauth2_direct_accesstoken", "oauth2_jwt_bearer", "aws_sts_assume_role"]'
+      ALLOWED_COMPONENT_LIST: '["knowledge","ootb","confluent_event_stream","voice_webhook"]'
       ALLOWED_JWT_ALGORITHMS: '["RS256","RS384","RS512"]'
-      MASK_KEYS: "client_id,client_secret,private_key,private_key_password"
+      MASK_KEYS: "client_id,client_secret,private_key,private_key_password,aws_role_arn"
     ports:
       - 3001:3001
   
@@ -89,8 +89,8 @@ services:
       WXO_SERVER_URL: http://localhost:4321
       TENANT_ID: ${REACT_APP_TENANT_ID}
       WXO_CHAT_URL: http://localhost:3000
-      WXCO_C_FEATURES: '{"feature-41110":1,"feature-38924":0,"feature-45580":1,"enableCustomCredentials":1}'
-      CONNECTION_PILLS: "custom,knowledge"
+      WXCO_C_FEATURES: '{"feature-75004":1,"feature-67512":1,"feature-41110":1,"feature-38924":0,"feature-45580":1,"isOnPremforsso":1,"feature-45050":1,"feature-62972":1,"feature-68187":1,"feature-51389":1,"feature-51387":1,"feature-confluent-on-prem":0,"feature-confluent-validate-creds":1}'
+      CONNECTION_PILLS: "custom,knowledge,preBuild,voice_webhook,dataStream"
     ports:
      - "3412:3412"
     networks:
@@ -103,6 +103,7 @@ services:
     ports:
       - "8005:8005"
     environment:
+      ALLOW_PRIVATE_SEARCH_IP: true
       WXO_SERVER_BASE_URL: http://wxo-server:4321
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
@@ -603,10 +604,17 @@ services:
       langfuse-worker:
         condition: service_started
         required: False
+      wxo-opensearch-knowledge:
+        condition: service_healthy
+        required: False
     networks:
       - default
       - jaeger-network
     environment:
+      OPENSEARCH_VERIFY_CERTS: ${OPENSEARCH_VERIFY_CERTS:-false}
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-https://wxo-opensearch-knowledge:9200}
+      OPENSEARCH_USERNAME: ${OPENSEARCH_USERNAME:-admin}
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
       DEFAULT_AGENT_ENABLED: "true"
       DOCPROCESSING_AGENT_ENABLED: "true"
       RUNTIME_MANAGER_API_KEY: ${RUNTIME_MANAGER_API_KEY} 
@@ -779,6 +787,9 @@ services:
       langfuse-worker:
         condition: service_started
         required: False
+      wxo-opensearch-knowledge:
+        condition: service_healthy
+        required: False
     volumes:
       - ./sdk:/packages
       - tools:/tools
@@ -787,6 +798,10 @@ services:
       - default
       - jaeger-network
     environment:
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-https://wxo-opensearch-knowledge:9200}
+      OPENSEARCH_VERIFY_CERTS: ${OPENSEARCH_VERIFY_CERTS:-false}
+      OPENSEARCH_USERNAME: ${OPENSEARCH_USERNAME:-admin}
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
       RUNTIME_MANAGER_API_KEY: ${RUNTIME_MANAGER_API_KEY} 
       AI_GATEWAY_ENABLED : ${AI_GATEWAY_ENABLED}
       AI_GATEWAY_BASE_URL: ${AI_GATEWAY_BASE_URL}
@@ -953,6 +968,29 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+
+  wxo-opensearch-knowledge:
+    profiles: [knowledge-use-opensearch]
+    image: ${OPENSOURCE_REGISTRY_PROXY:-opensearchproject}/opensearch:${OPENSEARCH_KNOWLEDGE_TAG:-3.4.0}
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - cluster.blocks.create_index=false
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_PASSWORD}
+    ports:
+      - "${OPENSEARCH_HOST_PORT_KNOWLEDGE:-9205}:9200"
+    volumes:
+      - wxo-opensearch-knowledge-data:/usr/share/opensearch/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "curl -skf -u ${OPENSEARCH_USERNAME:-admin}:${OPENSEARCH_PASSWORD} https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
 
   wxo-agentic-memory:
     image: ${AGENTIC_MEMORY_REGISTRY:-us.icr.io/watson-orchestrate-private}/wxo-agentic-memory:${AGENTIC_MEMORY_TAG:-latest}
@@ -1142,6 +1180,9 @@ services:
       USE_IBM_TELEMETRY: ${USE_IBM_TELEMETRY:-false}
       WXO_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       DISABLE_SUBPROCESS_EXECUTION: ${DISABLE_SUBPROCESS_EXECUTION:-false}
+      # Forwarded so LangGraph agents can reach a remote WO_INSTANCE 
+      WO_INSTANCE: ${WO_INSTANCE:-}
+      WO_API_KEY: ${WO_API_KEY:-}
 
   ########################
   # IBM AGENT-OPS
@@ -1915,6 +1956,7 @@ volumes:
     driver: local
   es_data:
   opensearch_data:
+  wxo-opensearch-knowledge-data:
   langflow-data:
 
 networks:

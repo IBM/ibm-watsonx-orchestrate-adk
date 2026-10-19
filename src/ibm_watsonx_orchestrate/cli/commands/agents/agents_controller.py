@@ -17,6 +17,7 @@ import tempfile
 from itertools import chain
 from pathlib import Path
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TypeVar
 
@@ -35,7 +36,9 @@ from ibm_watsonx_orchestrate.agent_builder.agents import (
     AgentKind,
     SpecVersion,
     AgentRestrictionType,
-    AgentStyle
+    AgentStyle,
+    ExternalAgentAuthScheme,
+    AgentProvider
 )
 from ibm_watsonx_orchestrate.agent_builder.agents.types import validation_context
 from ibm_watsonx_orchestrate.cli.workspace_context import get_active_workspace_name, should_use_workspaces
@@ -51,11 +54,12 @@ from ibm_watsonx_orchestrate.cli.common import ListFormats, rich_table_to_markdo
 from ibm_watsonx_orchestrate.client.agents.agent_client import AgentClient, AgentUpsertResponse, transform_agents_from_flat_agent_spec
 from ibm_watsonx_orchestrate.client.agents.external_agent_client import ExternalAgentClient
 from ibm_watsonx_orchestrate.client.agents.assistant_agent_client import AssistantAgentClient
+from ibm_watsonx_orchestrate_clients.common.base_client import ClientAPIException, format_client_api_error
 from ibm_watsonx_orchestrate.client.connections import get_connections_client
 from ibm_watsonx_orchestrate.client.knowledge_bases.knowledge_base_client import KnowledgeBaseClient
 from ibm_watsonx_orchestrate.client.toolkit.toolkit_client import ToolKitClient
 from ibm_watsonx_orchestrate.client.tools.tool_client import ToolClient
-from ibm_watsonx_orchestrate.client.utils import instantiate_client, is_local_dev
+from ibm_watsonx_orchestrate.client.utils import instantiate_client, is_local_dev, is_cpd_env
 from ibm_watsonx_orchestrate.client.voice_configurations.voice_configurations_client import VoiceConfigurationsClient
 from ibm_watsonx_orchestrate.utils.exceptions import BadRequest
 from ibm_watsonx_orchestrate.utils.file_manager import safe_open
@@ -209,11 +213,15 @@ def parse_create_external_args(name: str, kind: AgentKind, description: str | No
         "description": description,
         "title": args.get("title"),
         "api_url": args.get("api_url"),
-        "auth_scheme": args.get("auth_scheme"),
+        "auth_scheme": args.get("auth_scheme") or ExternalAgentAuthScheme.NONE,
         "auth_config": args.get("auth_config", {}),
-        "provider": args.get("provider"),
+        "provider": args.get("provider") or AgentProvider.EXT_CHAT,
         "tags": args.get("tags", []),
         "chat_params": args.get("chat_params", {}),
+        # The "config" dict is pre-populated by the CLI layer (agents_command.py) before this
+        # function is called.  It may carry "control_plane_only" (set via --control-plane-only /
+        # --no-control-plane-only) and "hidden" / "enable_cot" flags.  Do not strip or replace
+        # this dict — pass it through as-is so those values reach the agent creation API.
         "config": args.get("config", {}),
         "nickname": args.get("nickname"),
         "app_id": args.get("app_id"),
@@ -260,6 +268,25 @@ def get_agent_details(name: str, client: AgentClient | ExternalAgentClient | Ass
             sys.exit(1)
 
     return agent_specs[0]
+
+def _native_agent_payload(agent: Agent, is_update: bool, exclude: Optional[set] = None) -> dict:
+    payload = agent.model_dump(exclude_none=True, exclude=exclude)
+
+    escalation = payload.get("escalation")
+    if escalation is not None:
+        # Name and status are client-side only; the server takes escalation_tool_id
+        escalation.pop("escalation_tool", None)
+        escalation.pop("status", None)
+
+    if is_update:
+        # The server merges PATCHed escalation over the stored value, so a dropped None would
+        # keep the stored value instead of clearing it. The spec is the source of truth.
+        if agent.escalation is None:
+            payload["escalation"] = None
+        else:
+            escalation["escalation_prompt_override"] = agent.escalation.escalation_prompt_override
+
+    return payload
 
 def _raise_guidelines_warning(response: AgentUpsertResponse) -> None:
     if response.warning:
@@ -919,7 +946,7 @@ class AgentsController:
                     tool_names.extend([p.plugin_name for p in plugin_list])
 
         # Fetch ALL tools at once 
-        all_matching_tools = tool_client.get_drafts_by_names(tool_names)
+        all_matching_tools = tool_client.get_drafts_by_names(tool_names, include_escalation=True)
 
         # Validate plugin placement
         if agent.plugins is not None:
@@ -1031,7 +1058,7 @@ class AgentsController:
                 )
 
         all_tool_ids = main_tool_ids + plugin_tool_ids
-        matching_tools = tool_client.get_drafts_by_ids(all_tool_ids, workspace_id=workspace_id)
+        matching_tools = tool_client.get_drafts_by_ids(all_tool_ids, workspace_id=workspace_id, include_escalation=True)
 
         id_name_lookup = {}
         for tool in matching_tools:
@@ -1131,46 +1158,6 @@ class AgentsController:
 
         return ref_agent
 
-    def dereference_skills(self, agent: Agent) -> Agent:
-        """Resolve skill names to IDs for agent import/binding."""
-        skills_controller = self.get_skills_controller()
-
-        deref_agent = deepcopy(agent)
-
-        all_skills = skills_controller.get_all_skills()
-        name_id_lookup = {s["name"]: s["id"] for s in all_skills}
-
-        deref_skills = []
-        for name in agent.skills:
-            skill_id = name_id_lookup.get(name)
-            if not skill_id:
-                logger.error(f"Failed to find skill. No skill found with the name '{name}'.")
-                sys.exit(1)
-            deref_skills.append(skill_id)
-
-        deref_agent.skills = deref_skills
-        return deref_agent
-
-    def reference_skills(self, agent: Agent, workspace_id: Optional[str] = None) -> Agent:
-        """Resolve skill IDs back to names for agent export."""
-        skills_controller = self.get_skills_controller()
-
-        ref_agent = deepcopy(agent)
-
-        all_skills = skills_controller.get_all_skills(workspace_id)
-        id_name_lookup = {s["id"]: s["name"] for s in all_skills}
-
-        ref_skills = []
-        for skill_id in agent.skills:
-            name = id_name_lookup.get(skill_id)
-            if not name:
-                logger.error(f"Failed to find skill. No skill found with the id '{skill_id}'.")
-                sys.exit(1)
-            ref_skills.append(name)
-
-        ref_agent.skills = ref_skills
-        return ref_agent
-
     def dereference_toolkits(self, agent: Agent) -> Agent:
         client = self.get_toolkit_client()
 
@@ -1211,6 +1198,59 @@ class AgentsController:
         ref_agent.toolkits = ref_toolkits
         return ref_agent
 
+    def reference_skills(self, agent: Agent, workspace_id: Optional[str] = None) -> Agent:
+        """Export path: resolve each agent.skills entry to its canonical name.
+
+        Entries may be either UUIDs or names depending on the tenant.  Both are
+        accepted and mapped to the human-readable skill name so the exported
+        YAML is always portable.
+        """
+        skills_controller = self.get_skills_controller()
+        all_skills = skills_controller.get_all_skills(workspace_id=workspace_id)
+
+        # Build a lookup that accepts either an ID or a name as the key.
+        to_name: dict[str, str] = {}
+        for s in all_skills:
+            to_name[s["id"]] = s["name"]
+            to_name[s["name"]] = s["name"]
+
+        ref_agent = deepcopy(agent)
+        ref_skills = []
+        for entry in agent.skills:
+            name = to_name.get(entry)
+            if not name:
+                logger.error(f"Failed to find skill. No skill found with the id '{entry}'")
+                sys.exit(1)
+            ref_skills.append(name)
+        ref_agent.skills = ref_skills
+        return ref_agent
+
+    def dereference_skills(self, agent: Agent) -> Agent:
+        """Import path: resolve each agent.skills entry to its UUID.
+
+        Entries may be either names or UUIDs depending on the source YAML.
+        Both are accepted and mapped to the server-side UUID.
+        """
+        skills_controller = self.get_skills_controller()
+        all_skills = skills_controller.get_all_skills()
+
+        # Build a lookup that accepts either a name or an ID as the key.
+        to_id: dict[str, str] = {}
+        for s in all_skills:
+            to_id[s["name"]] = s["id"]
+            to_id[s["id"]] = s["id"]
+
+        deref_agent = deepcopy(agent)
+        deref_skills = []
+        for entry in agent.skills:
+            skill_id = to_id.get(entry)
+            if not skill_id:
+                logger.error(f"Failed to find skill. No skill found with the name '{entry}'")
+                sys.exit(1)
+            deref_skills.append(skill_id)
+        deref_agent.skills = deref_skills
+        return deref_agent
+
     def dereference_guidelines(self, agent: Agent) -> Agent:
         tool_client = self.get_tool_client()
         
@@ -1225,7 +1265,7 @@ class AgentsController:
 
         deref_agent = deepcopy(agent)
 
-        matching_tools = tool_client.get_drafts_by_names(list(guideline_tool_names))
+        matching_tools = tool_client.get_drafts_by_names(list(guideline_tool_names), include_escalation=True)
 
         name_id_lookup = {}
         for tool in matching_tools:
@@ -1258,7 +1298,7 @@ class AgentsController:
 
         ref_agent = deepcopy(agent)
 
-        matching_tools = tool_client.get_drafts_by_ids(list(guideline_tool_ids))
+        matching_tools = tool_client.get_drafts_by_ids(list(guideline_tool_ids), include_escalation=True)
 
         id_name_lookup = {}
         for tool in matching_tools:
@@ -1277,6 +1317,56 @@ class AgentsController:
 
         return ref_agent
     
+    def dereference_escalation(self, agent: Agent) -> Agent:
+        escalation = agent.escalation
+        deref_agent = deepcopy(agent)
+        deref_escalation = deref_agent.escalation
+        deref_escalation.status = None
+
+        # Python specs may reference the workflow by id directly
+        if not escalation.escalation_tool:
+            return deref_agent
+
+        tool_client = self.get_tool_client()
+        matching_tools = tool_client.get_drafts_by_names([escalation.escalation_tool], include_escalation=True)
+        if len(matching_tools) > 1:
+            logger.error(f"Duplicate draft entries for escalation tool '{escalation.escalation_tool}'")
+            sys.exit(1)
+        if len(matching_tools) == 0:
+            logger.error(f"Failed to find escalation tool. No tools found with the name '{escalation.escalation_tool}'")
+            sys.exit(1)
+
+        tool_id = matching_tools[0].get("id")
+        deref_escalation.escalation_tool_id = tool_id
+        deref_escalation.escalation_tool = None
+
+        # The server requires the escalation workflow to be attached to the agent
+        if tool_id not in (deref_agent.tools or []):
+            deref_agent.tools = list(deref_agent.tools or []) + [tool_id]
+
+        return deref_agent
+
+    def reference_escalation(self, agent: Agent, workspace_id: Optional[str] = None) -> Agent:
+        ref_agent = deepcopy(agent)
+        ref_escalation = ref_agent.escalation
+        ref_escalation.status = None
+
+        tool_id = ref_escalation.escalation_tool_id
+        ref_escalation.escalation_tool_id = None
+        if not tool_id:
+            return ref_agent
+
+        tool_client = self.get_tool_client()
+        matching_tools = tool_client.get_drafts_by_ids([tool_id], workspace_id=workspace_id, include_escalation=True)
+        name = next((t.get("name") for t in matching_tools if t.get("id") == tool_id), None)
+        if not name:
+            # Keep going so exports of other resources still succeed
+            logger.warning(f"Failed to find escalation tool. No tools found with the id '{tool_id}'")
+            return ref_agent
+
+        ref_escalation.escalation_tool = name
+        return ref_agent
+
     def get_voice_config_name_from_id(self, voice_config_id: str) -> str | None:
         client = self.get_voice_configuration_client()
         config = client.get_by_id(voice_config_id)
@@ -1361,10 +1451,10 @@ class AgentsController:
             agent = self.dereference_guidelines(agent)
         if agent.toolkits and len(agent.toolkits) > 0:
             agent = self.dereference_toolkits(agent)
-        # NOTE: dereference_skills (name→UUID) is intentionally skipped here.
-        # The server-side validator on POST /agents rejects skill UUIDs on 2.16.0
-        # tenants. Re-enable once the server fix ships.
-        # Tracking: https://github.ibm.com/WatsonOrchestrate/wxo-clients/issues/82318
+        if agent.skills and len(agent.skills) > 0:
+            agent = self.dereference_skills(agent)
+        if agent.escalation:
+            agent = self.dereference_escalation(agent)
 
         return agent
     
@@ -1381,7 +1471,8 @@ class AgentsController:
             agent = self.reference_toolkits(agent)
         if agent.skills and len(agent.skills):
             agent = self.reference_skills(agent, workspace_id=workspace_id)
-
+        if agent.escalation:
+            agent = self.reference_escalation(agent, workspace_id=workspace_id)
         return agent
     
     def dereference_external_or_assistant_agent_dependencies(self, agent: ExternalAgent | AssistantAgent) -> ExternalAgent | AssistantAgent:
@@ -1689,35 +1780,13 @@ class AgentsController:
                 logger.warning(f"Failed to clean up temporary zip file: {e}")
 
     def publish_agent(self, agent: Agent | CustomAgent | ExternalAgent | AssistantAgent, **kwargs) -> None:
-        from ibm_watsonx_orchestrate_clients.common.base_client import ClientAPIException
-        
         if isinstance(agent, Agent):
             # Use the client's create method which handles workspace injection
             native_client = self.get_native_client()
             try:
-                response_data = native_client.create(agent.model_dump(exclude_none=True))
+                response_data = native_client.create(_native_agent_payload(agent, is_update=False))
             except ClientAPIException as e:
-                # Extract error message from response
-                error_msg = "Unknown error"
-                
-                try:
-                    # Don't rely on truthiness of response object - check if it's not None
-                    if e.response is not None and hasattr(e.response, 'text'):
-                        response_text = e.response.text
-                        if response_text:
-                            try:
-                                error_data = json.loads(response_text)
-                                error_msg = error_data.get('detail', response_text)
-                            except:
-                                error_msg = response_text
-                        else:
-                            error_msg = str(e)
-                    else:
-                        error_msg = str(e)
-                except Exception:
-                    error_msg = str(e)
-                
-                logger.error(f"Failed to create agent: {error_msg}")
+                logger.error(f"Failed to create agent: {format_client_api_error(e)}")
                 sys.exit(1)
             
             _raise_guidelines_warning(response_data)
@@ -1774,27 +1843,7 @@ class AgentsController:
             try:
                 self.get_external_client().create(agent.model_dump(exclude_none=True))
             except ClientAPIException as e:
-                # Extract error message from response
-                error_msg = "Unknown error"
-                
-                try:
-                    # Don't rely on truthiness of response object - check if it's not None
-                    if e.response is not None and hasattr(e.response, 'text'):
-                        response_text = e.response.text
-                        if response_text:
-                            try:
-                                error_data = json.loads(response_text)
-                                error_msg = error_data.get('detail', response_text)
-                            except:
-                                error_msg = response_text
-                        else:
-                            error_msg = str(e)
-                    else:
-                        error_msg = str(e)
-                except Exception:
-                    error_msg = str(e)
-                
-                logger.error(f"Failed to create external agent: {error_msg}")
+                logger.error(f"Failed to create external agent: {format_client_api_error(e)}")
                 sys.exit(1)
             logger.info(f"External Agent '{agent.name}' imported successfully")
             
@@ -1802,27 +1851,7 @@ class AgentsController:
             try:
                 self.get_assistant_client().create(agent.model_dump(exclude_none=True, by_alias=True))
             except ClientAPIException as e:
-                # Extract error message from response
-                error_msg = "Unknown error"
-                
-                try:
-                    # Don't rely on truthiness of response object - check if it's not None
-                    if e.response is not None and hasattr(e.response, 'text'):
-                        response_text = e.response.text
-                        if response_text:
-                            try:
-                                error_data = json.loads(response_text)
-                                error_msg = error_data.get('detail', response_text)
-                            except:
-                                error_msg = response_text
-                        else:
-                            error_msg = str(e)
-                    else:
-                        error_msg = str(e)
-                except Exception:
-                    error_msg = str(e)
-                
-                logger.error(f"Failed to create assistant agent: {error_msg}")
+                logger.error(f"Failed to create assistant agent: {format_client_api_error(e)}")
                 sys.exit(1)
             logger.info(f"Assistant Agent '{agent.name}' imported successfully")
 
@@ -1833,7 +1862,7 @@ class AgentsController:
         if isinstance(agent, Agent):
             logger.info(f"Existing Agent '{agent.name}' found. Updating...")
             exclude_fields = {'custom_agent_file_path'} if hasattr(agent, 'custom_agent_file_path') else None
-            response = self.get_native_client().update(agent_id, agent.model_dump(exclude_none=True, exclude=exclude_fields),
+            response = self.get_native_client().update(agent_id, _native_agent_payload(agent, is_update=True, exclude=exclude_fields),
                                                       skip_workspace_injection=skip_workspace_injection)
             _raise_guidelines_warning(response)
 
@@ -2116,7 +2145,7 @@ class AgentsController:
         if not all_tools_ids:
             return new_agents
         
-        all_tools = self._batch_request_resource(self.get_tool_client().get_drafts_by_ids, all_tools_ids)
+        all_tools = self._batch_request_resource(partial(self.get_tool_client().get_drafts_by_ids, include_escalation=True), all_tools_ids)
 
         tool_lut = self._construct_lut_agent_resource(all_tools, "id", "name")
         
@@ -2343,7 +2372,7 @@ class AgentsController:
                         "Tags": {},
                         "API URL": {"overflow": "fold"},
                         "Chat Params": {},
-                        "Config": {},
+                        "CP Only": {"justify": "center"},
                         "Nickname": {},
                         "App ID": {"overflow": "fold"},
                         "ID": {"overflow": "fold"}
@@ -2358,6 +2387,8 @@ class AgentsController:
 
                     for agent in resolved_external_agents:
                         agent_name = self._format_agent_display_name(agent)
+                        cp_only = agent.config.control_plane_only if agent.config else False
+                        cp_only_str = "[green bold]✔[/green bold]" if cp_only else "[dim]-[/dim]"
                         row = [
                             agent_name,
                             agent.title,
@@ -2365,7 +2396,7 @@ class AgentsController:
                             ", ".join(agent.tags or []),
                             agent.api_url,
                             json.dumps(agent.chat_params),
-                            str(agent.config),
+                            cp_only_str,
                             agent.nickname,
                             agent.app_id,
                             agent.id,
@@ -2655,7 +2686,7 @@ class AgentsController:
         tools_controller = ToolsController()
         tools_client = tools_controller.get_client()
         tool_specs = None
-        tool_specs = {t.get('name'):t for t in tools_client.get_drafts_by_names(agent_tools, workspace_id=workspace_id) if t.get('name')}
+        tool_specs = {t.get('name'):t for t in tools_client.get_drafts_by_names(agent_tools, workspace_id=workspace_id, include_escalation=True) if t.get('name')}
 
         for tool_name in agent_tools:
 
@@ -2782,6 +2813,45 @@ class AgentsController:
         
         return True
 
+
+    def get_escalation_prompt(self, name: str) -> dict:
+        native_client = self.get_native_client()
+        existing_native_agents = native_client.get_draft_by_name(name)
+
+        if len(existing_native_agents) > 1:
+            logger.error(f"Multiple native agents with the name '{name}' found. Failed to get escalation prompt")
+            sys.exit(1)
+        if len(existing_native_agents) == 0:
+            logger.error(f"No native agent with the name '{name}' found. Escalation is only supported for native agents")
+            sys.exit(1)
+
+        agent_id = existing_native_agents[0].get("id")
+        try:
+            prompt = native_client.get_escalation_prompt(agent_id)
+        except ClientAPIException as e:
+            logger.error(f"Failed to get escalation prompt for agent '{name}': {format_client_api_error(e)}")
+            sys.exit(1)
+
+        if prompt.get("unavailable_reason"):
+            logger.warning(f"Escalation prompt is unavailable for agent '{name}': {prompt['unavailable_reason']}")
+
+        return prompt
+
+    def show_escalation_prompt(self, name: str, show_default: bool = False) -> None:
+        prompt = self.get_escalation_prompt(name)
+
+        if show_default:
+            title, text = "Default escalation prompt", prompt.get("default")
+        else:
+            source = "override" if prompt.get("is_override") else "composed from conditions"
+            title, text = f"Effective escalation prompt ({source})", prompt.get("effective")
+
+        if text:
+            rich.print(f"[bold]{title}[/bold]")
+            # Plain print so the prompt can be copied into escalation_prompt_override unchanged
+            print(text)
+        else:
+            logger.info(f"Agent '{name}' has no escalation prompt")
 
     def deploy_agent(self, name: str):
         if is_local_dev():
@@ -3132,6 +3202,7 @@ class AgentsController:
         endpoint: str = ".well-known/agent-card.json",
         agent_name: Optional[str] = None,
         app_id: Optional[str] = None,
+        control_plane_only: Optional[bool] = None,
     ) -> None:
         """
         Discover an A2A agent from a well-known URI and import it directly.
@@ -3141,6 +3212,7 @@ class AgentsController:
             endpoint: Well-known endpoint path for the agent card
             agent_name: Override agent name (defaults to name from agent card)
             app_id: Connection app_id for authentication (optional)
+            control_plane_only: Whether the agent is registered for control plane only
         """
         
         # Sanitize agent_name if provided
@@ -3155,7 +3227,8 @@ class AgentsController:
                     base_url=base_url,
                     endpoint=endpoint,
                     agent_name=agent_name,
-                    app_id=app_id
+                    app_id=app_id,
+                    control_plane_only=control_plane_only,
                 )
                 
                 discovered_name = wxo_spec.get('name', 'unknown')
@@ -3179,3 +3252,365 @@ class AgentsController:
             logger.error(f"Unexpected error during agent discovery: {str(e)}")
             sys.exit(1)
 
+    def discover_and_register_vertex_agents(
+        self,
+        app_id: Optional[str],
+        agents: Optional[List[str]],
+        yes: bool = False,
+        control_plane_only: Optional[bool] = None,
+    ) -> None:
+        """Discover Google Vertex AI agents and register them to WXO.
+
+        Args:
+            app_id: Connection app_id whose key_value credentials contain
+                    `service_account_json`, `project_id`, and `location`.
+            agents: Display name filter list (case-insensitive). `None` = all.
+            yes: If ``True``, skip the interactive confirmation prompt.
+        """
+        from ibm_watsonx_orchestrate.agent_builder.agents.vertex_discovery import VertexDiscoveryService
+        import json as _json
+        import typer
+
+        # SaaS-only guard
+        if is_local_dev() or is_cpd_env():
+            logger.error(
+                "Vertex AI agent discovery is only supported in SaaS environments. "
+                "It cannot be used in Developer Edition or on-premises deployments."
+            )
+            sys.exit(1)
+
+        # app_id is mandatory
+        if not app_id:
+            logger.error(
+                "--app-id is required for --provider vertex_agent. "
+                "Provide the connection app_id that holds your Google service account credentials."
+            )
+            sys.exit(1)
+
+        # Resolve credentials from key_value connection
+        try:
+            creds = get_connections_client().get_credentials(
+                app_id=app_id,
+                env=ConnectionEnvironment.DRAFT,
+                use_app_credentials=False,
+            )
+        except Exception as e:
+            logger.error(f"Failed to retrieve credentials for app_id '{app_id}': {e}")
+            sys.exit(1)
+
+        if "service_account_json" not in creds:
+            logger.error(
+                f"Connection '{app_id}' is missing the 'service_account_json' credential entry. "
+                "Run 'orchestrate connections set-credentials' to add it."
+            )
+            sys.exit(1)
+
+        if "project_id" not in creds:
+            logger.error(
+                f"Connection '{app_id}' is missing the 'project_id' credential entry. "
+                "Run 'orchestrate connections set-credentials' to add it."
+            )
+            sys.exit(1)
+
+        if "location" not in creds:
+            logger.error(
+                f"Connection '{app_id}' is missing the 'location' credential entry. "
+                "Run 'orchestrate connections set-credentials' to add it."
+            )
+            sys.exit(1)
+
+        try:
+            service_account_json = _json.loads(creds["service_account_json"])
+        except (ValueError, TypeError) as e:
+            logger.error(f"Failed to parse 'service_account_json' from connection '{app_id}': {e}")
+            sys.exit(1)
+
+        project_id: str = creds["project_id"]
+        location: str = creds["location"]
+
+        # Discover agents
+        try:
+            with VertexDiscoveryService() as svc:
+                logger.info(
+                    "Discovering Vertex AI agents in project '%s', location '%s'…",
+                    project_id, location,
+                )
+                raw_agents = svc.list_agents(project_id, location, service_account_json)
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, location, control_plane_only=control_plane_only)
+        except requests.RequestException as e:
+            logger.error(f"Failed to list Vertex AI agents: {e}")
+            sys.exit(1)
+        except ValueError as e:
+            logger.error(f"Invalid Vertex AI service account credentials: {e}")
+            sys.exit(1)
+
+        if not wxo_specs:
+            logger.info("No Vertex AI agents found matching the given criteria.")
+            return
+
+        # Display a table of what will be imported
+        console = Console()
+        table = Table(title=f"Discovered Vertex AI Agents ({len(wxo_specs)} found)")
+        table.add_column("Name", style="cyan")
+        table.add_column("Title")
+        table.add_column("Description")
+        for spec in wxo_specs:
+            table.add_row(
+                spec.get("name", ""),
+                spec.get("title", ""),
+                (spec.get("description") or "")[:80],
+            )
+        console.print(table)
+
+        # Confirm before importing
+        if not yes:
+            confirmed = typer.confirm(
+                f"Import {len(wxo_specs)} agent(s) into the active workspace?"
+            )
+            if not confirmed:
+                logger.info("Import cancelled.")
+                return
+
+        # Validate and register
+        try:
+            agent_objects = [ExternalAgent.model_validate(spec) for spec in wxo_specs]
+        except Exception as e:
+            logger.error(f"Agent spec validation failed: {e}")
+            sys.exit(1)
+
+        self.publish_or_update_agents(agent_objects)
+        logger.info(
+            "Successfully registered %d Vertex AI agent(s).", len(agent_objects)
+        )
+
+    def discover_and_register_azure_ai_foundry_agents(
+        self,
+        app_id: Optional[str],
+        agents: Optional[List[str]],
+        control_plane_only: Optional[bool] = None,
+    ) -> None:
+        """Discover Microsoft Azure AI Foundry agents and register them to WXO.
+
+        Args:
+            app_id: Connection app_id whose key_value credentials contain
+                    `tenant_id`, `client_id`, `client_secret`, `endpoint`, and `project_name`.
+            agents: Agent name filter list (case-insensitive). `None` = all.
+        """
+        from ibm_watsonx_orchestrate.agent_builder.agents.azure_ai_foundry_discovery import AzureAIFoundryDiscoveryService
+        import typer
+
+        # SaaS-only guard
+        if is_local_dev() or is_cpd_env():
+            logger.error(
+                "Azure AI Foundry agent discovery is only supported in SaaS environments. "
+                "It cannot be used in Developer Edition or on-premises deployments."
+            )
+            sys.exit(1)
+
+        # app_id is mandatory
+        if not app_id:
+            logger.error(
+                "--app-id is required for --provider azure_ai_foundry. "
+                "Provide the connection app_id that holds your Azure service principal credentials."
+            )
+            sys.exit(1)
+
+        # Resolve credentials from key_value connection
+        try:
+            creds = get_connections_client().get_credentials(
+                app_id=app_id,
+                env=ConnectionEnvironment.DRAFT,
+                use_app_credentials=False,
+            )
+        except Exception as e:
+            logger.error(f"Failed to retrieve credentials for app_id '{app_id}': {e}")
+            sys.exit(1)
+
+        required_fields = ["tenant_id", "client_id", "client_secret", "endpoint", "project_name"]
+        for field in required_fields:
+            if field not in creds:
+                logger.error(
+                    f"Connection '{app_id}' is missing the '{field}' credential entry. "
+                    "Run 'orchestrate connections set-credentials' to add it."
+                )
+                sys.exit(1)
+
+        tenant_id: str = creds["tenant_id"]
+        client_id: str = creds["client_id"]
+        client_secret: str = creds["client_secret"]
+        endpoint: str = creds["endpoint"]
+        project_name: str = creds["project_name"]
+
+        # Discover agents
+        try:
+            with AzureAIFoundryDiscoveryService() as svc:
+                logger.info(
+                    "Discovering Azure AI Foundry agents in project '%s'…",
+                    project_name,
+                )
+                raw_agents = svc.list_agents(
+                    endpoint=endpoint,
+                    project_name=project_name,
+                    tenant_id=tenant_id,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                )
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, endpoint, project_name, control_plane_only=control_plane_only)
+        except requests.RequestException as e:
+            logger.error(f"Failed to list Azure AI Foundry agents: {e}")
+            sys.exit(1)
+        except ValueError as e:
+            logger.error(f"Invalid Azure AI Foundry credentials or parameters: {e}")
+            sys.exit(1)
+
+        if not wxo_specs:
+            logger.info("No Azure AI Foundry agents found matching the given criteria.")
+            return
+
+        # Display a table of what will be imported
+        console = Console()
+        table = Table(title=f"Discovered Azure AI Foundry Agents ({len(wxo_specs)} found)")
+        table.add_column("Name", style="cyan")
+        table.add_column("Title")
+        table.add_column("Description")
+        for spec in wxo_specs:
+            table.add_row(
+                spec.get("name", ""),
+                spec.get("title", ""),
+                (spec.get("description") or "")[:80],
+            )
+        console.print(table)
+
+        # Confirm before importing
+        confirmed = typer.confirm(
+            f"Import {len(wxo_specs)} agent(s) into the active workspace?"
+        )
+        if not confirmed:
+            logger.info("Import cancelled.")
+            return
+
+        # Validate and register
+        try:
+            agent_objects = [ExternalAgent.model_validate(spec) for spec in wxo_specs]
+        except Exception as e:
+            logger.error(f"Agent spec validation failed: {e}")
+            sys.exit(1)
+
+        self.publish_or_update_agents(agent_objects)
+        logger.info(
+            "Successfully registered %d Azure AI Foundry agent(s).", len(agent_objects)
+        )
+
+    def discover_and_register_bedrock_agents(
+        self,
+        app_id: Optional[str],
+        agents: Optional[List[str]],
+        yes: bool = False,
+        control_plane_only: Optional[bool] = None,
+    ) -> None:
+        """Discover AWS Bedrock agents and register them to WXO.
+
+        Args:
+            app_id: Connection app_id whose key_value credentials contain
+                    ``access_key_id``, ``secret_access_key``, and ``region``.
+            agents: Agent name filter list (case-insensitive). ``None`` = all.
+            yes: If ``True``, skip the interactive confirmation prompt.
+        """
+        from ibm_watsonx_orchestrate.agent_builder.agents.bedrock_discovery import BedrockDiscoveryService
+        import typer
+
+        # SaaS-only guard
+        if is_local_dev() or is_cpd_env():
+            logger.error(
+                "AWS Bedrock agent discovery is only supported in SaaS environments. "
+                "It cannot be used in Developer Edition or on-premises deployments."
+            )
+            sys.exit(1)
+
+        # app_id is mandatory
+        if not app_id:
+            logger.error(
+                "--app-id is required for --provider bedrock_agent. "
+                "Provide the connection app_id that holds your AWS IAM credentials."
+            )
+            sys.exit(1)
+
+        # Resolve credentials from key_value connection
+        try:
+            creds = get_connections_client().get_credentials(
+                app_id=app_id,
+                env=ConnectionEnvironment.DRAFT,
+                use_app_credentials=False,
+            )
+        except Exception as e:
+            logger.error(f"Failed to retrieve credentials for app_id '{app_id}': {e}")
+            sys.exit(1)
+
+        for required_key in ("access_key_id", "secret_access_key", "region"):
+            if required_key not in creds:
+                logger.error(
+                    f"Connection '{app_id}' is missing the '{required_key}' credential entry. "
+                    "Run 'orchestrate connections set-credentials' to add it."
+                )
+                sys.exit(1)
+
+        access_key_id: str = creds["access_key_id"]
+        secret_access_key: str = creds["secret_access_key"]
+        region: str = creds["region"]
+        session_token: Optional[str] = creds.get("session_token")
+
+        # Discover agents
+        try:
+            with BedrockDiscoveryService() as svc:
+                logger.info(
+                    "Discovering AWS Bedrock agents in region '%s'…", region
+                )
+                raw_agents = svc.list_agents(
+                    region=region,
+                    access_key_id=access_key_id,
+                    secret_access_key=secret_access_key,
+                    session_token=session_token,
+                )
+                wxo_specs = svc.discover_and_convert(raw_agents, agents, region, control_plane_only=control_plane_only)
+        except requests.RequestException as e:
+            logger.error(f"Failed to list AWS Bedrock agents: {e}")
+            sys.exit(1)
+
+        if not wxo_specs:
+            logger.info("No AWS Bedrock agents found matching the given criteria.")
+            return
+
+        # Display a table of what will be imported
+        console = Console()
+        table = Table(title=f"Discovered AWS Bedrock Agents ({len(wxo_specs)} found)")
+        table.add_column("Name", style="cyan")
+        table.add_column("Title")
+        table.add_column("Description")
+        for spec in wxo_specs:
+            table.add_row(
+                spec.get("name", ""),
+                spec.get("title", ""),
+                (spec.get("description") or "")[:80],
+            )
+        console.print(table)
+
+        # Confirm before importing
+        if not yes:
+            confirmed = typer.confirm(
+                f"Import {len(wxo_specs)} agent(s) into the active workspace?"
+            )
+            if not confirmed:
+                logger.info("Import cancelled.")
+                return
+
+        # Validate and register
+        try:
+            agent_objects = [ExternalAgent.model_validate(spec) for spec in wxo_specs]
+        except Exception as e:
+            logger.error(f"Agent spec validation failed: {e}")
+            sys.exit(1)
+
+        self.publish_or_update_agents(agent_objects)
+        logger.info(
+            "Successfully registered %d AWS Bedrock agent(s).", len(agent_objects)
+        )

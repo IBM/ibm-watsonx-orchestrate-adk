@@ -14,7 +14,7 @@ from ibm_watsonx_orchestrate.cli.commands.models import models_controller
 from ibm_watsonx_orchestrate.cli.commands.models.models_controller import ModelsController, create_model_from_spec, create_policy_from_spec, import_python_model, import_python_policy, parse_model_file, parse_policy_file, extract_model_names_from_policy_inner, get_model_names_from_policy
 from ibm_watsonx_orchestrate.client.model_policies.model_policies_client import ModelPoliciesClient
 from ibm_watsonx_orchestrate.client.models.models_client import ModelsClient
-from ibm_watsonx_orchestrate.agent_builder.models.types import VirtualModel, ModelType, ProviderConfig, ModelListEntry
+from ibm_watsonx_orchestrate.agent_builder.models.types import VirtualModel, ModelType, ProviderConfig, ModelListEntry, CapabilityType
 from ibm_watsonx_orchestrate.agent_builder.model_policies.types import ModelPolicyInner, ModelPolicyStrategyMode, ModelPolicy, ModelPolicyStrategy, ModelPolicyRetry, ModelPolicyTarget
 from ibm_watsonx_orchestrate.utils.environment import EnvService
 from ibm_watsonx_orchestrate_clients.model_selection.model_selection_client import ModelSelectionClient
@@ -774,6 +774,47 @@ class TestImportModel:
             assert model.provider_config.provider == provider
             assert model.connection_id == self.mock_connection_id
 
+    @pytest.mark.parametrize(
+            ("provider"),
+            [
+               "openai",
+               "anthropic",
+               "google",
+               "watsonx",
+               "mistral-ai",
+               "ollama",
+               "openrouter"
+            ]
+    )
+    def test_import_model_file_with_capabilities(self, provider):
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.safe_open", mock_open()) as mock_file, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.yaml.load") as mock_loader, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.get_connection_id") as get_connection_id_mock:
+            
+            mock_file_content = self.mock_model_spec.copy()
+            mock_file_content["name"] = f"{provider}/{mock_file_content['name']}"
+            mock_file_content["capabilities"] = ["json_output", "image_input"]
+            get_connection_id_mock.return_value = self.mock_connection_id
+            mock_loader.return_value = mock_file_content
+
+            mc = ModelsController()
+            models = mc.import_model(
+                file = f"{self.mock_filename}.yaml",
+                app_id=self.mock_app_id
+            )
+
+            mock_file.assert_called_once_with(f"{self.mock_filename}.yaml", "r")
+            mock_loader.assert_called_once()
+
+            assert len(models) == 1
+
+            model = models[0]
+
+            assert model.name == f"virtual-model/{mock_file_content['name']}"
+            assert model.provider_config.provider == provider
+            assert model.connection_id == self.mock_connection_id
+            assert model.capabilities == [CapabilityType.json_output, CapabilityType.image_input]
+
 class TestExportModel:
     mock_model_spec = {
         "spec_version": "v1",
@@ -785,6 +826,18 @@ class TestExportModel:
         "tags": ["test_tag_1"],
         "model_type": ModelType.CHAT,
         "connection_id": "test_connection_id"
+    }
+    mock_model_spec_with_capabilities = {
+        "spec_version": "v1",
+        "name": "test_name",
+        "display_name": "test_display_name",
+        "description": "test_description",
+        "config": {"abc": 123},
+        "provider_config": {"provider": "test_provider"},
+        "tags": ["test_tag_1"],
+        "model_type": ModelType.CHAT,
+        "connection_id": "test_connection_id",
+        "capabilities": ["json_output", "image_input"],
     }
     mock_model_name = "test_model"
     mock_output_path = "test_output.zip"
@@ -812,6 +865,29 @@ class TestExportModel:
         assert "Exporting model" in captured
         assert f"Successfully exported model" in captured
         mock_export_connection.assert_called_once()
+        mock_export_connection.assert_called_once()
+
+    def test_export_model_with_capabilities(self, caplog):
+        mock_models_client = MockModelsClient(get_draft_by_name_response=[MockModel(name=self.mock_model_name, spec=self.mock_model_spec_with_capabilities)])
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.instantiate_client") as instantiate_client_mock, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.yaml.dump", wraps = yaml.dump) as yaml_dump_spy, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.zipfile.ZipFile") as mock_zipfile, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.get_app_id_from_conn_id") as mock_get_app_id, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.export_connection") as mock_export_connection:
+            instantiate_client_mock.return_value = mock_models_client
+            mock_get_app_id.return_value = "test_app_id"
+
+            mc = ModelsController()
+            mc.export_model(name=self.mock_model_name, output_path=self.mock_output_path)
+
+        captured = caplog.text
+        yaml_dump_spy.assert_called_once()
+        exported_spec = yaml_dump_spy.call_args[0][0]
+        assert exported_spec.get("capabilities") == ["json_output", "image_input"]
+
+        assert "Exporting model" in captured
+        assert f"Successfully exported model" in captured
         mock_export_connection.assert_called_once()
 
 class TestValidateModel:
@@ -982,11 +1058,47 @@ class TestCreateModel:
                 display_name=self.mock_display_name,
                 provider_config_dict=provider_config_dict
             )
+        assert model.name == f"virtual-model/{provider}/{self.mock_model_name}"
+        assert model.description == self.mock_description
+        assert model.display_name == self.mock_display_name
+        assert model.connection_id == self.mock_connection_id
+
+    @pytest.mark.parametrize(
+            ("provider"),
+            [
+               "openai",
+               "anthropic",
+               "google",
+               "watsonx",
+               "mistral-ai",
+               "ollama",
+               "openrouter"
+            ]
+    )
+    def test_create_model_with_capabilities(self, provider):
+        mock_models_client = MockModelsClient(list_response=[MockModel])
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.instantiate_client") as instantiate_client_mock, \
+            patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.get_connection_id") as get_connection_id_mock:
+            instantiate_client_mock.side_effect = lambda x: mock_instantiate_client(x, mock_models_client=mock_models_client)
+            get_connection_id_mock.return_value = self.mock_connection_id
+
+            mc = ModelsController()
+            capabilities = [CapabilityType.json_output, CapabilityType.image_input]
+            model = mc.create_model(
+                name=f"{provider}/{self.mock_model_name}",
+                description=self.mock_description,
+                display_name=self.mock_display_name,
+                app_id=self.mock_app_id,
+                capabilities=capabilities
+            )
 
         assert model.name == f"virtual-model/{provider}/{self.mock_model_name}"
         assert model.description == self.mock_description
         assert model.display_name == self.mock_display_name
         assert model.connection_id == self.mock_connection_id
+        assert model.capabilities == capabilities
+
 
 class TestPublishOrUpdateModels:
     mock_model_name = "test_name"

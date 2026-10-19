@@ -1,0 +1,35 @@
+spec_version: v1
+kind: native
+name: support_agent
+display_name: "Support Agent"
+description: >
+  A customer support agent that answers questions and hands the conversation
+  to a live agent when the customer asks for one or is clearly frustrated.
+llm: groq/openai/gpt-oss-120b
+style: react_core
+instructions: |
+  You are a friendly customer support agent. Answer the customer's questions
+  clearly and briefly. You have access to {channel} context variable.
+
+tools:
+  - customer_care_escalation_flow
+
+# Escalation to a live agent.
+# The escalation workflow must be imported first (see import-all.sh)
+# and should also be added to `tools` in the agent yaml.
+
+escalation:
+  enabled: true
+  escalation_tool: customer_care_escalation_flow   # name of the escalation workflow
+  conditions:
+    - name: Human request
+      escalation_condition: The customer explicitly asks to talk to a human or a live agent.
+      condition_id: human_request
+    - name: Frustration
+      escalation_condition: The customer is clearly frustrated or repeats the same complaint.
+      condition_id: frustration
+    # add more custom conditions using the same structure
+
+context_access_enabled: true
+context_variables:
+  - channel

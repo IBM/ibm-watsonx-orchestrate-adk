@@ -122,7 +122,8 @@ def test_list_tools_non_verbose():
         tools_command.list_tools()
 
         mock.assert_called_once_with(
-            verbose=False
+            verbose=False,
+            include_escalation=False
         )
 
 def testlist_tools_verbose():
@@ -132,7 +133,19 @@ def testlist_tools_verbose():
         tools_command.list_tools(verbose=True)
 
         mock.assert_called_once_with(
-            verbose=True
+            verbose=True,
+            include_escalation=False
+        )
+
+def test_list_tools_include_escalation():
+    with patch(
+        "ibm_watsonx_orchestrate.cli.commands.tools.tools_controller.ToolsController.list_tools"
+    ) as mock:
+        tools_command.list_tools(include_escalation=True)
+
+        mock.assert_called_once_with(
+            verbose=False,
+            include_escalation=True
         )
 
 def test_tool_import_call_python_with_package_root():

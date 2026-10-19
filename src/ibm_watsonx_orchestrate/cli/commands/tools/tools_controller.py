@@ -1,3 +1,5 @@
+import json
+import jsonref
 import logging
 import importlib
 import inspect
@@ -15,7 +17,6 @@ from os import path
 from pathlib import Path
 from typing import Iterable, List, Any, Optional, cast
 import rich
-import json
 import glob
 
 import rich.table
@@ -44,6 +45,7 @@ from ibm_watsonx_orchestrate.client.tools.tool_client import ToolClient
 from ibm_watsonx_orchestrate.client.tools.tempus_client import TempusClient
 from ibm_watsonx_orchestrate.client.tools.builder_client import BuilderClient
 from ibm_watsonx_orchestrate.client.toolkit.toolkit_client import ToolKitClient
+from ibm_watsonx_orchestrate_clients.common.base_client import ClientAPIException, format_client_api_error
 from ibm_watsonx_orchestrate.client.connections import get_connections_client
 from ibm_watsonx_orchestrate.client.utils import instantiate_client, is_local_dev
 from ibm_watsonx_orchestrate.utils.async_helpers import run_coroutine_sync
@@ -385,7 +387,15 @@ The [bold]flow tool[/bold] is being imported from [green]`{file}`[/green].
     return tools
 
 async def import_openapi_tool(file: str, connection_id: str) -> List[BaseTool]:
-    tools = await create_openapi_json_tools_from_uri(file, connection_id)
+    try:
+        tools = await create_openapi_json_tools_from_uri(file, connection_id)
+    except jsonref.JsonRefError as e:
+        # _ssrf_safe_loader raises BadRequest for any external $ref; jsonref wraps
+        # it as JsonRefError.__cause__.  Re-raise as BadRequest here so the error
+        # surfaces cleanly at the import boundary in all execution contexts (CLI,
+        # MCP server, service) rather than propagating as an unhandled JsonRefError.
+        cause = e.__cause__ if e.__cause__ is not None else e
+        raise BadRequest(str(cause)) from e
     return tools
 
 async def import_langflow_tool(file: str, app_id: List[str] = None):    
@@ -569,12 +579,13 @@ class ToolsController:
             yield tool
 
 
-    def list_tools(self, verbose=False, format: ListFormats| None = None) -> List[dict[str, Any]] | str | None:
+    def list_tools(self, verbose=False, format: ListFormats| None = None, include_escalation: bool = False) -> List[dict[str, Any]] | str | None:
         if verbose and format:
             logger.error("For tools list, `--verbose` and `--format` are mutually exclusive options")
             sys.exit(1)
 
-        response = self.get_client().get()
+        # Escalation workflows are hidden from the listing unless explicitly requested
+        response = self.get_client().get(include_escalation=include_escalation)
         tool_specs = []
         parse_errors = []
 
@@ -712,7 +723,7 @@ class ToolsController:
                 existing_tool_workspace_id = None
                 cross_workspace_update = False
 
-                existing_tools = self.get_client().get_draft_by_name(tool.__tool_spec__.name)
+                existing_tools = self.get_client().get_draft_by_name(tool.__tool_spec__.name, include_escalation=True)
                 if len(existing_tools) > 1:
                     logger.error(f"Multiple existing tools found with name '{tool.__tool_spec__.name}'. Failed to update tool")
                     sys.exit(1)
@@ -859,34 +870,12 @@ class ToolsController:
         Returns:
             The ID of the published tool
         """
-        from ibm_watsonx_orchestrate_clients.common.base_client import ClientAPIException
-        
         tool_spec = tool.__tool_spec__.model_dump(mode='json', exclude_unset=True, exclude_none=True, by_alias=True)
 
         try:
             response = self.get_client().create(tool_spec)
         except ClientAPIException as e:
-            # Extract error message from response
-            error_msg = "Unknown error"
-            
-            try:
-                # Don't rely on truthiness of response object - check if it's not None
-                if e.response is not None and hasattr(e.response, 'text'):
-                    response_text = e.response.text
-                    if response_text:
-                        try:
-                            error_data = json.loads(response_text)
-                            error_msg = error_data.get('detail', response_text)
-                        except:
-                            error_msg = response_text
-                    else:
-                        error_msg = str(e)
-                else:
-                    error_msg = str(e)
-            except Exception:
-                error_msg = str(e)
-            
-            logger.error(f"Failed to create tool: {error_msg}")
+            logger.error(f"Failed to create tool: {format_client_api_error(e)}")
             sys.exit(1)
             
         tool_id = response.get("id")
@@ -921,7 +910,7 @@ class ToolsController:
     def remove_tool(self, name: str):
         try:
             client = self.get_client()
-            draft_tools = client.get_draft_by_name(tool_name=name)
+            draft_tools = client.get_draft_by_name(tool_name=name, include_escalation=True)
             if len(draft_tools) > 1:
                 logger.error(f"Multiple existing tools found with name '{name}'. Failed to remove tool")
                 sys.exit(1)
@@ -962,7 +951,7 @@ class ToolsController:
             tool_id = tool_id or draft_tool.get("id")
         else:
             # Otherwise, look up the tool by name (uses active workspace context)
-            draft_tools = tool_client.get_draft_by_name(tool_name=name)
+            draft_tools = tool_client.get_draft_by_name(tool_name=name, include_escalation=True)
             if len(draft_tools) > 1:
                 logger.error(f"Multiple existing tools found with name '{name}'. Failed to get tool")
                 sys.exit(1)
@@ -1041,7 +1030,7 @@ class ToolsController:
 
         if not spec:
             client = self.get_client()
-            specs = client.get_draft_by_name(name)
+            specs = client.get_draft_by_name(name, include_escalation=True)
             if len(specs):
                 spec = specs[0]
             else:
@@ -1213,7 +1202,7 @@ class ToolsController:
         Raises:
             typer.BadParameter: If tool not found, multiple tools found, or tool has no ID
         """
-        existing_tools = self.get_client().get_draft_by_name(name)
+        existing_tools = self.get_client().get_draft_by_name(name, include_escalation=True)
         
         if len(existing_tools) == 0:
             raise typer.BadParameter(f"No tool found with name '{name}'")

@@ -10,7 +10,7 @@ from typing import Callable, Optional, Sequence
 from pydantic import BaseModel
 
 from ...agent_builder.models.types import ListVirtualModel
-from ..types import extract_node_spec, UserNodeSpec, FlowSpec, FlowContextWindow
+from ..types import extract_node_spec, UserNodeSpec, FlowSpec, FlowContextWindow, UserRole
 
 from .flow import FlowFactory, Flow
 
@@ -38,7 +38,9 @@ def flow(*args,
          private_schema: type[BaseModel] | None = None,
          initiators: Sequence[str] = (),
          schedulable: bool = False,
+         schedulable_by_role: UserRole | None = None,
          suppress_agent_summarization: Optional[bool] = True,
+         is_customercare_escalation: Optional[bool] = None,
          llm_model: str|ListVirtualModel|None=None,
          agent_conversation_memory_turns_limit: int|None=None,
          context_window: FlowContextWindow|None=None):
@@ -69,7 +71,9 @@ def flow(*args,
                              private_schema = private_schema,
                              initiators = initiators,
                              schedulable = schedulable,
+                             schedulable_by_role = schedulable_by_role,
                              suppress_agent_summarization = suppress_agent_summarization,
+                             is_customercare_escalation = is_customercare_escalation,
                              llm_model = llm_model,
                              agent_conversation_memory_turns_limit = agent_conversation_memory_turns_limit,
                              context_window=context_window)

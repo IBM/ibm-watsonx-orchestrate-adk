@@ -336,6 +336,10 @@ class QuerySource(str, Enum):
     Agent = "Agent"
 
 
+class AclRetrieval(BaseModel):
+    enabled: bool = False
+
+
 class ConversationalSearchConfig(BaseModel):
     language: Optional[str] = None
     index_config: list[IndexConnection] = None
@@ -347,7 +351,8 @@ class ConversationalSearchConfig(BaseModel):
     query_source: QuerySource = QuerySource.Agent
     agent_query_description: str = "The query to search for in the knowledge base"
     supports_full_document: Optional[bool] = None
-    
+    acl_retrieval: Optional[AclRetrieval] = None
+
     # Dynamic input schema support
     input_schema: Optional[Dict[str, Any]] = None
 

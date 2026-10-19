@@ -25,7 +25,7 @@ from ibm_watsonx_orchestrate.cli.commands.connections.connections_controller imp
 from ibm_watsonx_orchestrate.agent_builder.agents import AgentKind, AgentStyle, SpecVersion, Agent, ExternalAgent, AssistantAgent, AgentProvider, ExternalAgentAuthScheme
 from ibm_watsonx_orchestrate.agent_builder.agents.webchat_customizations import AgentPrompt, StarterPrompts, WelcomeContent
 from ibm_watsonx_orchestrate.client.connections.connections_client import GetConnectionResponse
-from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig
+from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig, validation_context
 from ibm_watsonx_orchestrate.client.agents.agent_client import AgentClient, AgentUpsertResponse
 from ibm_watsonx_orchestrate.client.agents.external_agent_client import ExternalAgentClient
 from ibm_watsonx_orchestrate.client.agents.assistant_agent_client import AssistantAgentClient
@@ -413,7 +413,7 @@ class MockAgent:
     def get(self):
         return [self.fake_agent]
     
-    def get_drafts_by_names(self, agents):
+    def get_drafts_by_names(self, agents, **kwargs):
         ids = []
         if not self.skip_deref:
             for agent in agents:
@@ -428,7 +428,7 @@ class MockAgent:
             return [{"name": agent, "id": str(uuid.uuid4())}]
         return []
 
-    def get_drafts_by_ids(self, agent_ids, workspace_id=None):
+    def get_drafts_by_ids(self, agent_ids, workspace_id=None, **kwargs):
         """Mock method for get_drafts_by_ids with optional workspace_id parameter"""
         response = []
         if not self.return_get_drafts_by_ids:
@@ -696,6 +696,16 @@ class TestParseCreateExternalArgs:
         )
         assert parsed_args["custom_agents_metadata"] == metadata
 
+    def test_parse_create_external_args_control_plane_only(self):
+        parsed_args = parse_create_external_args(
+            name="test_external_agent",
+            kind=AgentKind.EXTERNAL,
+            description="desc",
+            api_url="https://someurl.com",
+            config={"control_plane_only": True},
+        )
+        assert parsed_args["config"] == {"control_plane_only": True}
+
 
 class TestParseCreateAssistantArgs:
     def test_parse_create_assistant_args(self):
@@ -923,6 +933,18 @@ class TestAgentsControllerGenerateAgentSpec:
         assert agent.config == ExternalAgentConfig(**mock_config)
         assert agent.nickname == self.mock_nickname
         assert agent.app_id == mock_app_id
+
+    def test_generate_external_agent_spec_control_plane_only(self):
+        mock_api_url = "https://someurl.com"
+        mock_config = {"control_plane_only": True}
+        agent = AgentsController.generate_agent_spec(
+            name=self.mock_agent_name,
+            kind=AgentKind.EXTERNAL,
+            description=self.mock_agent_description,
+            api_url=mock_api_url,
+            config=mock_config
+        )
+        assert agent.config.control_plane_only is True
     
     def test_generate_assistant_agent_spec(self):
         mock_config = {"api_version": "2021-11-27", "assistant_id": "test_id", "crn": "test_crn", "instance_url": "test_instance_url", "environment_id": "test_env", "app_id": "test_app_id"}
@@ -1286,7 +1308,8 @@ class TestAgentsControllerUpdateAgent:
     def test_update_native_agent(self, native_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
             agent = Agent(**native_agent_content)
-            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            # A spec without an escalation block clears any stored escalation
+            native_client_mock.return_value = MockAgent(expected_agent_spec={**agent.model_dump(exclude_none=True), "escalation": None})
 
             agents_controller.update_agent(agent=agent, agent_id="test")
 
@@ -2116,163 +2139,132 @@ class TestAgentDeploy:
 
 
 
-class TestDereferenceSkills:
-    """dereference_skills converts skill names → skill IDs."""
+MOCK_SKILLS = [
+    {"id": "uuid-skill-one", "name": "skill-one"},
+    {"id": "uuid-skill-two", "name": "skill-two"},
+]
 
-    def _make_agent(self, skill_names: list) -> Agent:
+
+class TestNativeAgentDependenciesSkills:
+    """Tests for reference_skills (export) and dereference_skills (import)."""
+
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    def _make_agent(self, skills):
         return Agent(
             spec_version=SpecVersion.V1,
             kind=AgentKind.NATIVE,
             name="test_agent",
             description="desc",
             llm="test_llm",
-            skills=skill_names,
+            skills=skills,
         )
 
-    def test_dereference_skills_replaces_names_with_ids(self):
-        skill_records = [
-            {"id": "id-skill-1", "name": "skill-one"},
-            {"id": "id-skill-2", "name": "skill-two"},
-        ]
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    def _mock_sc(self):
+        """Return a MagicMock skills controller whose get_all_skills returns MOCK_SKILLS.
+
+        Patching get_skills_controller() prevents SkillsController.__init__ from
+        ever running (which would call instantiate_client and require an active env).
+        """
+        return MagicMock(get_all_skills=MagicMock(return_value=MOCK_SKILLS))
+
+    # ── reference_skills (export: UUID/name → canonical name) ────────────────
+
+    def test_reference_skills_names_pass_through(self):
+        """Skills that are already names come out unchanged."""
         agent = self._make_agent(["skill-one", "skill-two"])
-
         ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.return_value = skill_records
-        ac.skills_controller = mock_sc
-
-        result = ac.dereference_skills(agent)
-
-        assert result.skills == ["id-skill-1", "id-skill-2"]
-        mock_sc.get_all_skills.assert_called_once_with()
-
-    def test_dereference_skills_missing_skill_exits(self, caplog):
-        agent = self._make_agent(["skill-missing"])
-
-        ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.return_value = []
-        ac.skills_controller = mock_sc
-
-        with pytest.raises(SystemExit):
-            ac.dereference_skills(agent)
-
-        assert "No skill found with the name 'skill-missing'" in caplog.text
-
-    def test_dereference_skills_api_error_exits(self, caplog):
-        agent = self._make_agent(["skill-one"])
-
-        ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.side_effect = SystemExit(1)
-        ac.skills_controller = mock_sc
-
-        with pytest.raises(SystemExit):
-            ac.dereference_skills(agent)
-
-class TestReferenceSkills:
-    """reference_skills converts skill IDs → skill names."""
-
-    def _make_agent(self, skill_ids: list) -> Agent:
-        return Agent(
-            spec_version=SpecVersion.V1,
-            kind=AgentKind.NATIVE,
-            name="test_agent",
-            description="desc",
-            llm="test_llm",
-            skills=skill_ids,
-        )
-
-    def test_reference_skills_replaces_ids_with_names(self):
-        skill_records = [
-            {"id": "id-skill-1", "name": "skill-one"},
-            {"id": "id-skill-2", "name": "skill-two"},
-        ]
-        agent = self._make_agent(["id-skill-1", "id-skill-2"])
-
-        ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.return_value = skill_records
-        ac.skills_controller = mock_sc
-
-        result = ac.reference_skills(agent)
-
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.reference_skills(agent)
         assert result.skills == ["skill-one", "skill-two"]
-        mock_sc.get_all_skills.assert_called_once_with(None)
 
-    def test_reference_skills_unknown_id_exits(self, caplog):
-        agent = self._make_agent(["id-skill-unknown"])
-
+    def test_reference_skills_uuids_resolved_to_names(self):
+        """Skills stored as UUIDs are resolved to their canonical names."""
+        agent = self._make_agent(["uuid-skill-one", "uuid-skill-two"])
         ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.return_value = []
-        ac.skills_controller = mock_sc
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.reference_skills(agent)
+        assert result.skills == ["skill-one", "skill-two"]
 
-        with pytest.raises(SystemExit):
-            ac.reference_skills(agent)
-
-        assert "No skill found with the id 'id-skill-unknown'" in caplog.text
-
-    def test_reference_skills_passes_workspace_id(self):
-        skill_records = [{"id": "id-skill-1", "name": "skill-one"}]
-        agent = self._make_agent(["id-skill-1"])
-
+    def test_reference_skills_mixed_input(self):
+        """Mixed list of UUIDs and names is resolved entirely to names."""
+        agent = self._make_agent(["uuid-skill-one", "skill-two"])
         ac = AgentsController()
-        mock_sc = MagicMock()
-        mock_sc.get_all_skills.return_value = skill_records
-        ac.skills_controller = mock_sc
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.reference_skills(agent)
+        assert result.skills == ["skill-one", "skill-two"]
 
-        ac.reference_skills(agent, workspace_id="ws-456")
-
-        mock_sc.get_all_skills.assert_called_once_with("ws-456")
-
-
-class TestDereferenceNativeAgentDependenciesSkills:
-    """dereference_native_agent_dependencies must NOT call dereference_skills.
-
-    dereference_skills (name→UUID) is intentionally disabled on the import path
-    because the 2.16.0 server-side validator rejects skill UUIDs on POST /agents.
-    Passing skill names through unchanged restores the pre-2.16 behaviour where
-    import succeeds (skills binding is not live, but import does not error).
-    Re-enable once the server-side fix ships — see issue #82318.
-    """
-
-    def test_skills_are_not_dereferenced_on_import(self):
-        """dereference_skills must not be called regardless of skills content."""
-        agent = Agent(
-            spec_version=SpecVersion.V1,
-            kind=AgentKind.NATIVE,
-            name="test_agent",
-            description="desc",
-            llm="test_llm",
-            skills=["skill-one"],
-        )
-
+    def test_reference_skills_unknown_entry_exits(self):
+        """An entry matching neither a known UUID nor name causes sys.exit(1)."""
+        agent = self._make_agent(["bb-cartoes-bloqueio"])
         ac = AgentsController()
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            with pytest.raises(SystemExit):
+                ac.reference_skills(agent)
 
-        with patch.object(ac, "dereference_skills") as deref_skills_mock:
-            result = ac.dereference_native_agent_dependencies(agent)
+    # ── dereference_skills (import: name/UUID → UUID) ────────────────────────
 
-        deref_skills_mock.assert_not_called()
-        # Skill names must pass through unchanged
+    def test_dereference_skills_names_resolved_to_uuids(self):
+        """Skills stored as names are resolved to their UUIDs."""
+        agent = self._make_agent(["skill-one", "skill-two"])
+        ac = AgentsController()
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.dereference_skills(agent)
+        assert result.skills == ["uuid-skill-one", "uuid-skill-two"]
+
+    def test_dereference_skills_uuids_pass_through(self):
+        """Skills already stored as UUIDs come out unchanged."""
+        agent = self._make_agent(["uuid-skill-one", "uuid-skill-two"])
+        ac = AgentsController()
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.dereference_skills(agent)
+        assert result.skills == ["uuid-skill-one", "uuid-skill-two"]
+
+    def test_dereference_skills_unknown_entry_exits(self):
+        """An entry matching neither a known name nor UUID causes sys.exit(1)."""
+        agent = self._make_agent(["does-not-exist"])
+        ac = AgentsController()
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            with pytest.raises(SystemExit):
+                ac.dereference_skills(agent)
+
+    # ── integration: wired into native dependency methods ────────────────────
+
+    def test_skills_empty_not_wired_on_dereference(self):
+        """Empty skills list does not trigger dereference_skills."""
+        agent = self._make_agent([])
+        ac = AgentsController()
+        result = ac.dereference_native_agent_dependencies(agent)
+        assert result.skills == []
+
+    def test_skills_empty_not_wired_on_reference(self):
+        """Empty skills list does not trigger reference_skills."""
+        agent = self._make_agent([])
+        ac = AgentsController()
+        # reference_tools is always called (plugins defaults to non-None); mock it out
+        # so the test stays env-independent and focused on skill wiring only.
+        with patch.object(ac, "reference_tools", side_effect=lambda a, **kwargs: a):
+            result = ac.reference_native_agent_dependencies(agent)
+        assert result.skills == []
+
+    def test_reference_native_agent_dependencies_resolves_skills(self):
+        """reference_native_agent_dependencies calls reference_skills when skills are present."""
+        agent = self._make_agent(["uuid-skill-one"])
+        ac = AgentsController()
+        with patch.object(ac, "reference_tools", side_effect=lambda a, **kwargs: a), \
+             patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.reference_native_agent_dependencies(agent)
         assert result.skills == ["skill-one"]
 
-    def test_skills_not_called_when_empty(self):
-        agent = Agent(
-            spec_version=SpecVersion.V1,
-            kind=AgentKind.NATIVE,
-            name="test_agent",
-            description="desc",
-            llm="test_llm",
-            skills=[],
-        )
-
+    def test_dereference_native_agent_dependencies_resolves_skills(self):
+        """dereference_native_agent_dependencies calls dereference_skills when skills are present."""
+        agent = self._make_agent(["skill-one"])
         ac = AgentsController()
-
-        with patch.object(ac, "dereference_skills") as deref_skills_mock:
-            ac.dereference_native_agent_dependencies(agent)
-
-        deref_skills_mock.assert_not_called()
+        with patch.object(ac, "get_skills_controller", return_value=self._mock_sc()):
+            result = ac.dereference_native_agent_dependencies(agent)
+        assert result.skills == ["uuid-skill-one"]
 
 
 class TestCustomAgentsMetadataRoundTrip:
@@ -2301,3 +2293,196 @@ class TestCustomAgentsMetadataRoundTrip:
         agent = Agent.model_validate(self.BASE_SPEC)
         dumped = agent.model_dump(exclude_none=True)
         assert "custom_agents_metadata" not in dumped
+
+
+class TestAgentsControllerEscalation:
+    CONDITION = {
+        "name": "Human requested",
+        "escalation_condition": "The user asks to talk to a human",
+        "condition_id": "human_request",
+    }
+
+    def _agent(self, **kwargs):
+        return Agent(**{
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": "escalating_agent",
+            "description": "Agent with escalation",
+            "llm": "test_llm",
+            "style": AgentStyle.REACT_CORE,
+            **kwargs,
+        })
+
+    def _tool_client(self, tools):
+        client = MagicMock()
+        client.get_drafts_by_names.side_effect = lambda names, **kwargs: [t for t in tools if t["name"] in names]
+        client.get_drafts_by_ids.side_effect = lambda ids, **kwargs: [t for t in tools if t["id"] in ids]
+        return client
+
+    def test_dereference_resolves_the_tool_name_to_an_id(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow", "conditions": [self.CONDITION], "status": "ready"})
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_native_agent_dependencies(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        assert deref.escalation.escalation_tool is None
+        assert deref.escalation.status is None
+        assert deref.tools == ["esc-id"]
+        for call in tool_client.get_drafts_by_names.call_args_list:
+            assert call.kwargs.get("include_escalation") is True
+
+    def test_dereference_exits_when_the_tool_is_missing(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.dereference_escalation(agent)
+
+    def test_dereference_keeps_a_tool_id_given_directly(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        tool_client = self._tool_client([])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_escalation(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        tool_client.get_drafts_by_names.assert_not_called()
+
+    def test_escalation_tool_in_tools_without_a_block_resolves(self):
+        """
+        Escalation workflows are hidden from tool listings, so tool lookups must ask for them.
+        """
+        agent = self._agent(tools=["esc_flow"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_names.side_effect = (
+            lambda names, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_tools(agent)
+
+        assert deref.tools == ["esc-id"]
+
+    def test_reference_resolves_the_tool_id_to_a_name(self):
+        token = validation_context.set("get")
+        try:
+            agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "status": "ready"})
+        finally:
+            validation_context.reset(token)
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            ref = agents_controller.reference_native_agent_dependencies(agent)
+
+        assert ref.tools == ["esc_flow"]
+        assert ref.escalation.escalation_tool == "esc_flow"
+        assert ref.escalation.escalation_tool_id is None
+        assert ref.escalation.status is None
+
+    def test_reference_warns_when_the_tool_is_gone(self, caplog):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            ref = agents_controller.reference_escalation(agent)
+
+        assert ref.escalation.escalation_tool is None
+        assert ref.escalation.enabled is True
+        assert "Failed to find escalation tool" in caplog.text
+
+    def test_exported_spec_has_the_name_and_no_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "conditions": [self.CONDITION], "status": "ready"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([{"name": "esc_flow", "id": "esc-id"}])):
+            content = agents_controller.get_spec_file_content(agent)
+
+        assert content["escalation"] == {"enabled": True, "conditions": [self.CONDITION], "escalation_tool": "esc_flow"}
+
+    def test_create_payload_sends_only_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool": "esc_flow", "escalation_tool_id": "esc-id", "status": "ready"})
+        native_client = MagicMock()
+        native_client.create.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.publish_agent(agent)
+
+        payload = native_client.create.call_args.args[0]
+        assert payload["escalation"] == {"enabled": True, "conditions": [], "escalation_tool_id": "esc-id"}
+
+    def test_update_payload_clears_a_removed_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] is None
+
+    def test_update_payload_keeps_a_set_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "escalation_prompt_override": "Escalate when asked"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] == "Escalate when asked"
+
+    def test_update_payload_clears_a_removed_block(self):
+        agent = self._agent()
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert "escalation" in payload and payload["escalation"] is None
+
+    def test_list_resolves_escalation_tool_names(self):
+        agent = self._agent(tools=["esc-id"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_ids.side_effect = (
+            lambda ids, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            resolved = agents_controller._bulk_resolve_agent_tools([agent])
+
+        assert resolved[0].tools == ["esc_flow"]
+
+
+class TestAgentsControllerEscalationPrompt:
+    PROMPT = {
+        "default": "composed block",
+        "effective": "override block",
+        "is_override": True,
+        "unavailable_reason": None,
+    }
+
+    def _native_client(self, agents, prompt=None):
+        client = MagicMock()
+        client.get_draft_by_name.return_value = agents
+        client.get_escalation_prompt.return_value = prompt or self.PROMPT
+        return client
+
+    def test_get_escalation_prompt(self):
+        client = self._native_client([{"id": "agent-id", "name": "a"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            prompt = agents_controller.get_escalation_prompt("a")
+
+        client.get_escalation_prompt.assert_called_once_with("agent-id")
+        assert prompt == self.PROMPT
+
+    def test_missing_agent_exits(self):
+        with patch.object(AgentsController, "get_native_client", return_value=self._native_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.get_escalation_prompt("a")
+
+    def test_unavailable_reason_is_warned(self, caplog):
+        prompt = {"default": "", "effective": "", "is_override": False, "unavailable_reason": "escalation_disabled"}
+        client = self._native_client([{"id": "agent-id"}], prompt)
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.get_escalation_prompt("a")
+
+        assert "escalation_disabled" in caplog.text
+
+    @pytest.mark.parametrize("show_default, expected", [(False, "override block"), (True, "composed block")])
+    def test_show_escalation_prompt(self, capsys, show_default, expected):
+        client = self._native_client([{"id": "agent-id"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.show_escalation_prompt("a", show_default=show_default)
+
+        assert expected in capsys.readouterr().out
