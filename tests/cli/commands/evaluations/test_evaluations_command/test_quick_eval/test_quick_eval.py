@@ -39,6 +39,9 @@ class TestQuickEval:
 
     def test_quick_eval_with_config_file(self, config_file, user_env_file, tools_path):
         with patch(
+            "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_command._import_error",
+            False,
+        ), patch(
             "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.EvaluationsController.evaluate"
         ) as mock_evaluate:
             evaluations_command.quick_eval(
@@ -56,6 +59,9 @@ class TestQuickEval:
 
     def test_quick_eval_with_command_line_args(self, user_env_file, tools_path):
         with patch(
+            "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_command._import_error",
+            False,
+        ), patch(
             "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.EvaluationsController.evaluate"
         ) as mock_evaluate:
             test_paths = "path1,path2"
