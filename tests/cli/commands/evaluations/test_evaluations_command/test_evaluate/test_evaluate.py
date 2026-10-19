@@ -38,6 +38,9 @@ class TestEvaluate:
 
     def test_evaluate_with_config_file(self, config_file, user_env_file):
         with patch(
+            "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_command._import_error",
+            False,
+        ), patch(
             "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.EvaluationsController.evaluate"
         ) as mock_evaluate:
             evaluations_command.evaluate(
@@ -52,6 +55,9 @@ class TestEvaluate:
 
     def test_evaluate_with_command_line_args(self, user_env_file):
         with patch(
+            "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_command._import_error",
+            False,
+        ), patch(
             "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.EvaluationsController.evaluate"
         ) as mock_evaluate:
             test_paths = "path1,path2"
@@ -100,7 +106,8 @@ class TestLegacyEvalFlag:
         with patch("ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.Config"), \
              patch("agentops.main.main"):
             evaluations_controller, eval_cmd = _reload_eval_modules()
-            with patch.object(evaluations_controller.EvaluationsController, "evaluate") as mock_evaluate:
+            with patch.object(eval_cmd, "_import_error", False), \
+                 patch.object(evaluations_controller.EvaluationsController, "evaluate") as mock_evaluate:
                 eval_cmd.evaluate(config_file=config_file, user_env_file=user_env_file)
                 mock_evaluate.assert_called_once_with(
                     config_file=config_file,
@@ -115,7 +122,8 @@ class TestLegacyEvalFlag:
         with patch("ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.Config"), \
              patch("agentops.main.main"):
             evaluations_controller, eval_cmd = _reload_eval_modules()
-            with patch.object(evaluations_controller.EvaluationsController, "evaluate") as mock_evaluate:
+            with patch.object(eval_cmd, "_import_error", False), \
+                 patch.object(evaluations_controller.EvaluationsController, "evaluate") as mock_evaluate:
                 eval_cmd.evaluate(config_file=config_file, user_env_file=user_env_file)
                 mock_evaluate.assert_called_once_with(
                     config_file=config_file,
@@ -131,7 +139,8 @@ class TestLegacyEvalFlag:
         with patch("ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.Config"), \
              patch("agentops.main.main"):
             evaluations_controller, eval_cmd = _reload_eval_modules()
-            with patch.object(evaluations_controller.EvaluationsController, "evaluate"):
+            with patch.object(eval_cmd, "_import_error", False), \
+                 patch.object(evaluations_controller.EvaluationsController, "evaluate"):
                 with caplog.at_level(logging.WARNING):
                     eval_cmd.evaluate(config_file=config_file, user_env_file=user_env_file)
                     assert "USE_LEGACY_EVAL is deprecated" in caplog.text
@@ -143,7 +152,8 @@ class TestLegacyEvalFlag:
         with patch("ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.Config"), \
              patch("agentops.main.main"):
             evaluations_controller, eval_cmd = _reload_eval_modules()
-            with patch.object(evaluations_controller.EvaluationsController, "evaluate"):
+            with patch.object(eval_cmd, "_import_error", False), \
+                 patch.object(evaluations_controller.EvaluationsController, "evaluate"):
                 with caplog.at_level(logging.WARNING):
                     eval_cmd.evaluate(config_file=config_file, user_env_file=user_env_file)
                     assert "USE_LEGACY_EVAL is deprecated" in caplog.text
@@ -158,7 +168,9 @@ class TestEvaluateCommandOptions:
         monkeypatch.setenv("USE_LEGACY_EVAL", "FALSE")
         with patch("ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.Config"), \
              patch("agentops.main.main"):
-            yield _reload_eval_modules()
+            evaluations_controller, eval_cmd = _reload_eval_modules()
+            with patch.object(eval_cmd, "_import_error", False):
+                yield evaluations_controller, eval_cmd
 
     @pytest.fixture
     def env_manager_file(self):
@@ -247,11 +259,8 @@ env1:
     def test_evaluate_with_env_manager_path_option(self, env_manager_file, user_env_file, reloaded_modules):
         """Test evaluate command with --env-manager-path option and USE_LEGACY_EVAL=FALSE"""
         evaluations_controller, eval_cmd = reloaded_modules
-        from ibm_watsonx_orchestrate.cli.commands.evaluations import evaluations_environment_manager
-        importlib.reload(evaluations_environment_manager)
-        importlib.reload(eval_cmd)
 
-        with patch.object(eval_cmd, "run_environment_manager") as mock_env_manager:
+        with patch.object(eval_cmd, "run_environment_manager", create=True) as mock_env_manager:
             output_dir = "test_output"
             eval_cmd.evaluate(env_manager_path=env_manager_file, output_dir=output_dir, user_env_file=user_env_file)
             mock_env_manager.assert_called_once_with(
