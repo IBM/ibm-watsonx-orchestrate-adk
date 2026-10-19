@@ -1948,8 +1948,8 @@ class TestAgentsControllerExportAgent:
 
         captured = caplog.text
         assert (
-            f"Note: the agent '{self.mock_agent_name}' was originally configured with model '{_OLD_FRONTIER}'. "
-            f"The export uses the updated model name '{_NEW_FRONTIER}'."
+            f"Exporting agent '{self.mock_agent_name}' with model '{_NEW_FRONTIER}' "
+            f"(replaces legacy model '{_OLD_FRONTIER}')."
         ) in captured
 
     def test_export_agent_no_frontier_rename_notification(self, caplog):
@@ -1981,7 +1981,7 @@ class TestAgentsControllerExportAgent:
             )
 
         captured = caplog.text
-        assert "was originally configured with model" not in captured
+        assert "replaces legacy model" not in captured
 
 class TestAgentCompactionSettings:
     def test_create_agent_with_compaction_settings(self):
