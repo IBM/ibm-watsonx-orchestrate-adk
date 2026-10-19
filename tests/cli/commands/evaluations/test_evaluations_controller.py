@@ -352,7 +352,7 @@ def tool2():
                 assert isinstance(actual_config, AnalyzeConfig)
                 assert actual_config.data_path == temp_dir
                 assert actual_config.tool_definition_path == str(tool_def_file)
-                assert actual_config.mode is AnalyzeMode.default
+                assert actual_config.mode == AnalyzeMode.default
 
     def test_external_validate(self, controller):
         config = {"auth_scheme": "api_key", "api_url": "test-url"}
@@ -408,6 +408,10 @@ def tool2():
         ) as mock_gen, patch(
             "ibm_watsonx_orchestrate.cli.commands.evaluations.evaluations_controller.os.path.exists",
             return_value=False,
+        ), patch.object(
+            controller,
+            "_get_env_config",
+            return_value=("test-url", "test-tenant", "test-token"),
         ):
             mock_gen.return_value = ["attack1"]
 
