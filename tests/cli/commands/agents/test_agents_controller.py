@@ -1915,6 +1915,74 @@ class TestAgentsControllerExportAgent:
         assert f"Output file must end with the extension '.yaml' or '.yml'. Provided file '{self.mock_zip_file_path}' ends with '.zip'"
         assert f"Exported agent definition for '{self.mock_agent_name}' to '{self.mock_yaml_file_path}'" not in captured
 
+    def test_export_agent_frontier_rename_notification(self, caplog):
+        """When the server returns the new Frontier model name the operator should see a rename notice."""
+        _NEW_FRONTIER = "bedrock/us.anthropic.claude-sonnet-4-6"
+        _OLD_FRONTIER = "watsonx-orchestrate/frontier"
+
+        agent_content = {
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": self.mock_agent_name,
+            "description": "Test agent with renamed frontier model",
+            "llm": _NEW_FRONTIER,
+            "style": AgentStyle.REACT_CORE,
+            "collaborators": [],
+            "tools": [],
+        }
+
+        ac = AgentsController()
+        ac.native_client = MockAgent(get_draft_by_name_response=[agent_content], return_get_drafts_by_ids=False)
+        ac.external_client = MockAgent()
+        ac.assistant_client = MockAgent()
+        ac.tool_client = MockAgent()
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.yaml"), \
+             patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.safe_open", mock_open()):
+            ac.export_agent(
+                name=self.mock_agent_name,
+                kind=AgentKind.NATIVE,
+                output_path=self.mock_yaml_file_path,
+                agent_only_flag=True,
+            )
+
+        captured = caplog.text
+        assert (
+            f"Exporting agent '{self.mock_agent_name}' with model '{_NEW_FRONTIER}' "
+            f"(replaces legacy model '{_OLD_FRONTIER}')."
+        ) in captured
+
+    def test_export_agent_no_frontier_rename_notification(self, caplog):
+        """No rename notice should appear when the agent uses a non-Frontier model."""
+        agent_content = {
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": self.mock_agent_name,
+            "description": "Test agent with a regular model",
+            "llm": "watsonx/ibm/granite-3-8b-instruct",
+            "style": AgentStyle.REACT_CORE,
+            "collaborators": [],
+            "tools": [],
+        }
+
+        ac = AgentsController()
+        ac.native_client = MockAgent(get_draft_by_name_response=[agent_content], return_get_drafts_by_ids=False)
+        ac.external_client = MockAgent()
+        ac.assistant_client = MockAgent()
+        ac.tool_client = MockAgent()
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.yaml"), \
+             patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.safe_open", mock_open()):
+            ac.export_agent(
+                name=self.mock_agent_name,
+                kind=AgentKind.NATIVE,
+                output_path=self.mock_yaml_file_path,
+                agent_only_flag=True,
+            )
+
+        captured = caplog.text
+        assert "replaces legacy model" not in captured
+
 class TestAgentCompactionSettings:
     def test_create_agent_with_compaction_settings(self):
         """Test that agent can be created with compaction_settings"""

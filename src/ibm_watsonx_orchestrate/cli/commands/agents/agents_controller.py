@@ -2617,7 +2617,17 @@ class AgentsController:
             return False
 
         agent_spec_file_content = self.get_spec_file_content(agent, exclude=exclude, workspace_id=workspace_id)
-        
+
+        # The server already returns the new public name, so the exported spec is correct;
+        # this message just makes the rename visible to the operator. The wording is neutral
+        # because the server returns the same name for agents created with either model name.
+        _OLD_FRONTIER = "watsonx-orchestrate/frontier"
+        _NEW_FRONTIER = "bedrock/us.anthropic.claude-sonnet-4-6"
+        if agent_spec_file_content.get("llm") == _NEW_FRONTIER:
+            logger.info(
+                f"Exporting agent '{name}' with model '{_NEW_FRONTIER}' (replaces legacy model '{_OLD_FRONTIER}')."
+            )
+
         agent_spec_file_content.pop("hidden", None)
         agent_spec_file_content.pop("id", None)
         agent_spec_file_content["spec_version"] = SpecVersion.V1.value
