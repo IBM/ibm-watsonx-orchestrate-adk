@@ -387,6 +387,13 @@ def set_credentials_connection_command(
             help="For oauth_auth_jwt_bearer_flow, a custom JWT payload claim in the form '<key>=<value>'. Multiple values can be passed using `--claims key1=value1 --claims key2=value2`"
         )
     ] = None,
+    pkce: Annotated[
+        bool,
+        typer.Option(
+            '--pkce/--no-pkce',
+            help='For oauth_auth_code_flow, whether to enable PKCE (Proof Key for Code Exchange). Only applicable to oauth_auth_code_flow.'
+        )
+    ] = None,
 ):
     set_credentials_connection(
         app_id=app_id,
@@ -415,6 +422,7 @@ def set_credentials_connection_command(
         exp=exp,
         include_jti=include_jti,
         claims=claims,
+        pkce=pkce,
     )
 
 @connections_app.command(name="set-identity-provider")
