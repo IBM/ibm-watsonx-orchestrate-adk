@@ -1511,7 +1511,7 @@ class AgentsController:
 
     def publish_or_update_agents(
         self, agents: Iterable[Agent | CustomAgent | ExternalAgent | AssistantAgent]
-    ):
+    ) -> None:
         for agent in agents:
             # Check for existing agents by name
             agent_name = agent.name
@@ -1779,7 +1779,7 @@ class AgentsController:
             except Exception as e:
                 logger.warning(f"Failed to clean up temporary zip file: {e}")
 
-    def publish_agent(self, agent: Agent | CustomAgent | ExternalAgent | AssistantAgent, **kwargs) -> None:
+    def publish_agent(self, agent: Agent | CustomAgent | ExternalAgent | AssistantAgent, **kwargs) -> str | None:
         if isinstance(agent, Agent):
             # Use the client's create method which handles workspace injection
             native_client = self.get_native_client()
@@ -1838,27 +1838,44 @@ class AgentsController:
                     logger.info(f"Agent '{agent.name}' imported successfully")
             else:
                 logger.info(f"Agent '{agent.name}' imported successfully")
+            if response_data.id:
+                logger.info(f"Agent ID: {response_data.id}")
+            else:
+                logger.warning(f"Backend did not return an agent ID for agent '{agent.name}'")
+            return response_data.id
 
         if isinstance(agent, ExternalAgent):
             try:
-                self.get_external_client().create(agent.model_dump(exclude_none=True))
+                response_data = self.get_external_client().create(agent.model_dump(exclude_none=True))
             except ClientAPIException as e:
                 logger.error(f"Failed to create external agent: {format_client_api_error(e)}")
                 sys.exit(1)
             logger.info(f"External Agent '{agent.name}' imported successfully")
-            
+            agent_id = response_data.get("id")
+            if agent_id:
+                logger.info(f"Agent ID: {agent_id}")
+            else:
+                logger.warning(f"Backend did not return an agent ID for agent '{agent.name}'")
+            return agent_id
+
         if isinstance(agent, AssistantAgent):
             try:
-                self.get_assistant_client().create(agent.model_dump(exclude_none=True, by_alias=True))
+                response_data = self.get_assistant_client().create(agent.model_dump(exclude_none=True, by_alias=True))
             except ClientAPIException as e:
                 logger.error(f"Failed to create assistant agent: {format_client_api_error(e)}")
                 sys.exit(1)
             logger.info(f"Assistant Agent '{agent.name}' imported successfully")
+            agent_id = response_data.get("id")
+            if agent_id:
+                logger.info(f"Agent ID: {agent_id}")
+            else:
+                logger.warning(f"Backend did not return an agent ID for agent '{agent.name}'")
+            return agent_id
 
     def update_agent(
         self, agent_id: str, agent: Agent | CustomAgent | ExternalAgent | AssistantAgent,
         skip_workspace_injection: bool = False, **kwargs
-    ) -> None:
+    ) -> str | None:
         if isinstance(agent, Agent):
             logger.info(f"Existing Agent '{agent.name}' found. Updating...")
             exclude_fields = {'custom_agent_file_path'} if hasattr(agent, 'custom_agent_file_path') else None
@@ -1903,17 +1920,23 @@ class AgentsController:
                     logger.info(f"Agent '{agent.name}' updated successfully")
             else:
                 logger.info(f"Agent '{agent.name}' updated successfully")
+            logger.info(f"Agent ID: {agent_id}")
+            return agent_id
 
         if isinstance(agent, ExternalAgent):
             logger.info(f"Existing External Agent '{agent.name}' found. Updating...")
             self.get_external_client().update(agent_id, agent.model_dump(exclude_none=True),
                                             skip_workspace_injection=skip_workspace_injection)
             logger.info(f"External Agent '{agent.name}' updated successfully")
+            logger.info(f"Agent ID: {agent_id}")
+            return agent_id
         if isinstance(agent, AssistantAgent):
             logger.info(f"Existing Assistant Agent '{agent.name}' found. Updating...")
             self.get_assistant_client().update(agent_id, agent.model_dump(exclude_none=True, by_alias=True),
                                              skip_workspace_injection=skip_workspace_injection)
             logger.info(f"Assistant Agent '{agent.name}' updated successfully")
+            logger.info(f"Agent ID: {agent_id}")
+            return agent_id
 
     @staticmethod
     def persist_record(agent: Agent, **kwargs):

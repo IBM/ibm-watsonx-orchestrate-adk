@@ -1167,46 +1167,98 @@ class TestAgentsControllerPublishOrUpdateAgents:
             sys_exit_mock.assert_not_called()
 
 
+class MockDictCreateAgent(MockAgent):
+    """Mimics ExternalAgentClient / AssistantAgentClient, whose create() returns a raw dict."""
+    def __init__(self, *args, created_id="dict-agent-id", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.created_id = created_id
+
+    def create(self, agent_spec):
+        assert agent_spec == self.expected_agent_spec
+        return {"id": self.created_id} if self.created_id else {}
+
+
 class TestAgentsControllerPublishAgent:
     def test_publish_native_agent(self, native_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
             agent = Agent(**native_agent_content)
-            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            mock_client = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            mock_client.create = MagicMock(return_value=AgentUpsertResponse(id="native-agent-id"))
+            native_client_mock.return_value = mock_client
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             native_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: native-agent-id" in captured
+            assert agent_id == "native-agent-id"
+
+    def test_publish_native_agent_without_id_warns(self, native_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
+            agent = Agent(**native_agent_content)
+            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
     
     def test_publish_external_agent(self, external_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
             agent = ExternalAgent(**external_agent_content)
-            external_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            external_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             external_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"External Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: dict-agent-id" in captured
+            assert agent_id == "dict-agent-id"
+
+    def test_publish_external_agent_without_id_warns(self, external_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
+            agent = ExternalAgent(**external_agent_content)
+            external_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True), created_id=None)
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
 
     def test_publish_assistant_agent(self, assistant_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
             
             agent = AssistantAgent(**assistant_agent_content)
-            assistant_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
+            assistant_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             assistant_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Assistant Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: dict-agent-id" in captured
+            assert agent_id == "dict-agent-id"
+
+    def test_publish_assistant_agent_without_id_warns(self, assistant_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
+            agent = AssistantAgent(**assistant_agent_content)
+            assistant_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True), created_id=None)
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
 
     def test_publish_custom_agent_with_file(self, native_agent_content, caplog):
         """Test that custom agents with file paths trigger upload correctly"""
@@ -1246,6 +1298,7 @@ class TestAgentsControllerPublishAgent:
             captured = caplog.text
             assert "Uploading custom agent package for agent ID: test-agent-id-123" in captured
             assert f"Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: test-agent-id-123" in captured
 
     def test_publish_custom_agent_without_agent_id(self, native_agent_content, caplog):
         """Test that custom agents fail gracefully when backend doesn't return an ID"""
@@ -1303,6 +1356,7 @@ class TestAgentsControllerPublishAgent:
             captured = caplog.text
             assert f"Agent '{agent.name}' imported successfully" in captured
             assert "Uploading custom agent package" not in captured
+            assert "Agent ID: test-agent-id-123" in captured
 
 class TestAgentsControllerUpdateAgent:
     def test_update_native_agent(self, native_agent_content, caplog):
@@ -1311,26 +1365,30 @@ class TestAgentsControllerUpdateAgent:
             # A spec without an escalation block clears any stored escalation
             native_client_mock.return_value = MockAgent(expected_agent_spec={**agent.model_dump(exclude_none=True), "escalation": None})
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             native_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
     
     def test_update_external_agent(self, external_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
             agent = ExternalAgent(**external_agent_content)
             external_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             external_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"External Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
 
     def test_update_assistant_agent(self, assistant_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
@@ -1338,13 +1396,15 @@ class TestAgentsControllerUpdateAgent:
             agent = AssistantAgent(**assistant_agent_content)
             assistant_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             assistant_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Assistant Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
 
 class MockConnectionClient:
     def __init__(self, get_response=[], get_draft_by_id_response=None, get_draft_by_app_id_reponse=None):
