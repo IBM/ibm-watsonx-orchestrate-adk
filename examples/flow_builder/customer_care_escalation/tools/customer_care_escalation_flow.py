@@ -1,5 +1,5 @@
 from ibm_watsonx_orchestrate.flow_builder.flows import flow, Flow, START, END
-from ibm_watsonx_orchestrate.flow_builder.types import CustomerCareEscalationInput, UserFieldKind, TransferChannelType
+from ibm_watsonx_orchestrate.flow_builder.types import CustomerCareEscalationInput, TransferChannelType
 
 
 @flow(
@@ -32,36 +32,28 @@ def build_customer_care_escalation_flow(aflow: Flow = None) -> Flow:
         display_name="Handle escalation conditions",
     )
 
-    # 3. Message Nodes
-    msg_unsupported = user_flow.field(
-        name="message_7ef0f7",
-        display_name="Unsupported channel",
-        kind=UserFieldKind.Text,
-        direction="output",
+    # 3. Message activities (Present-to-User messages)
+    msg_unsupported = user_flow.activity(name="message_7ef0f7", display_name="Unsupported channel")
+    msg_unsupported.message_output_field(
+        name="text_output_7ef0f7",
         text="Attempted to transfer to a live agent but channel, {flow.input.channel_type}, does not support this action.\n\nCheck out our website for further assistance.",
     )
 
-    msg_human = user_flow.field(
-        name="message_c873f9",
-        display_name="Message - human_request",
-        kind=UserFieldKind.Text,
-        direction="output",
+    msg_human = user_flow.activity(name="message_c873f9", display_name="Message - human_request")
+    msg_human.message_output_field(
+        name="text_output_c873f9",
         text="You asked to speak to a live agent.\n\nI will connect you shortly.",
     )
 
-    msg_frustration = user_flow.field(
-        name="message_c54899",
-        display_name="Message - frustration",
-        kind=UserFieldKind.Text,
-        direction="output",
+    msg_frustration = user_flow.activity(name="message_c54899", display_name="Message - frustration")
+    msg_frustration.message_output_field(
+        name="text_output_c54899",
         text="We are here to help.\n\nPlease stay on this channel and I will connect you to a live agent immediately.",
     )
 
-    msg_others = user_flow.field(
-        name="message_231e34",
-        display_name="Message - others",
-        kind=UserFieldKind.Text,
-        direction="output",
+    msg_others = user_flow.activity(name="message_231e34", display_name="Message - others")
+    msg_others.message_output_field(
+        name="text_output_231e34",
         text="Condition detected: {flow.input.condition_id}\n\nI will connect you to a live agent shortly.",
     )
 

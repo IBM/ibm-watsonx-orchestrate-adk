@@ -85,11 +85,10 @@
             ],
             "fields": [
               {
-                "name": "message_7ef0f7",
+                "name": "text_output_7ef0f7",
                 "kind": "text",
                 "text": "Attempted to transfer to a live agent but channel, {flow.input.channel_type}, does not support this action.\n\nCheck out our website for further assistance.",
                 "direction": "output",
-                "display_name": "Unsupported channel",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -99,8 +98,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_7ef0f7": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -115,11 +132,10 @@
             ],
             "fields": [
               {
-                "name": "message_c873f9",
+                "name": "text_output_c873f9",
                 "kind": "text",
                 "text": "You asked to speak to a live agent.\n\nI will connect you shortly.",
                 "direction": "output",
-                "display_name": "Message - human_request",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -129,8 +145,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_c873f9": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -145,11 +179,10 @@
             ],
             "fields": [
               {
-                "name": "message_c54899",
+                "name": "text_output_c54899",
                 "kind": "text",
                 "text": "We are here to help.\n\nPlease stay on this channel and I will connect you to a live agent immediately.",
                 "direction": "output",
-                "display_name": "Message - frustration",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -159,8 +192,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_c54899": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -175,11 +226,10 @@
             ],
             "fields": [
               {
-                "name": "message_231e34",
+                "name": "text_output_231e34",
                 "kind": "text",
                 "text": "Condition detected: {flow.input.condition_id}\n\nI will connect you to a live agent shortly.",
                 "direction": "output",
-                "display_name": "Message - others",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -189,8 +239,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_231e34": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -435,6 +503,6 @@
   "metadata": {
     "is_customercare_escalation": true,
     "source_kind": "adk/python",
-    "compiled_on": "2026-10-08T05:17:02.650682+00:00"
+    "compiled_on": "2026-10-23T04:05:08.434449+00:00"
   }
 }
