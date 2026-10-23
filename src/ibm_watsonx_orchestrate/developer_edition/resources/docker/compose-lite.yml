@@ -106,7 +106,7 @@ services:
       ALLOW_PRIVATE_SEARCH_IP: true
       WXO_SERVER_BASE_URL: http://wxo-server:4321
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8005/health')\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -468,6 +468,7 @@ services:
 
   wxo-server-minio:
 
+
     build:
       context: ./minio
       dockerfile: Dockerfile.minio
@@ -476,6 +477,7 @@ services:
     image: wxo-minio-local:RELEASE.2025-10-15T17-29-55Z
     platform: linux/amd64
     pull_policy: never
+
 
     restart: unless-stopped
     ports:
@@ -495,6 +497,7 @@ services:
 
   wxo-server-minio-setup:
 
+
     build:
       context: ./minio
       dockerfile: Dockerfile.mc
@@ -503,6 +506,7 @@ services:
     image: wxo-mc-local:RELEASE.2025-08-13T08-35-41Z
     platform: linux/amd64
     pull_policy: never
+
 
     depends_on:
       wxo-server-minio:
@@ -762,7 +766,6 @@ services:
       MEMORY_POST_RETRIEVAL_CLASSIFICATION_ENABLED: ${MEMORY_POST_RETRIEVAL_CLASSIFICATION_ENABLED:-false}
       MEMORY_REMOTE_DELETE_LIMIT: ${MEMORY_REMOTE_DELETE_LIMIT:-50}
       SSL_CERT_FILE: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
-      REQUESTS_CA_BUNDLE: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
       SECURE_FILE_DOWNLOAD: ${SECURE_FILE_DOWNLOAD:-false}
       INTERNAL_REQUEST_IDENTIFIER: ${INTERNAL_REQUEST_IDENTIFIER}
       INTERNAL_REQUEST_HEADER_KEY: ${INTERNAL_REQUEST_HEADER_KEY:-x-watson-service-key}
@@ -938,7 +941,6 @@ services:
       MEMORY_SEND_AGENT_ID_ON_RETRIEVAL: ${MEMORY_SEND_AGENT_ID_ON_RETRIEVAL:-false}
       MEMORY_POST_RETRIEVAL_CLASSIFICATION_ENABLED: ${MEMORY_POST_RETRIEVAL_CLASSIFICATION_ENABLED:-false}
       MEMORY_REMOTE_DELETE_LIMIT: ${MEMORY_REMOTE_DELETE_LIMIT:-50}
-      REQUESTS_CA_BUNDLE: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
       SSL_CERT_FILE: ${CERT_BUNDLE_ENABLED:+/etc/ssl/certs/custom-bundle.crt}
       KNOWLEDGE_MCP_SERVER_URL: http://wxo-knowledge-mcp-server:8005/mcp
       EXECUTION_TYPE: direct
@@ -1772,6 +1774,7 @@ services:
         MC_VERSION: RELEASE.2025-08-13T08-35-41Z
     image: wxo-mc-local:RELEASE.2025-08-13T08-35-41Z
 
+
     platform: linux/amd64
     pull_policy: never
     profiles:
@@ -1793,6 +1796,7 @@ services:
       args:
         MC_VERSION: RELEASE.2025-08-13T08-35-41Z
     image: wxo-mc-local:RELEASE.2025-08-13T08-35-41Z
+
 
     platform: linux/amd64
     pull_policy: never
