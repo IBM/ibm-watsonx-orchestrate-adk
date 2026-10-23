@@ -270,16 +270,6 @@
             "display_name": "Escalate to Live Agent",
             "channels": [
               {
-                "name": "sip",
-                "agent_available": "Let me connect you with a support specialist who can help further.",
-                "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
-              },
-              {
-                "name": "genesys_audio_connector",
-                "agent_available": "Let me connect you with a support specialist who can help further.",
-                "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
-              },
-              {
                 "name": "genesys_bot_connector",
                 "agent_available": "Let me connect you with a support specialist who can help further.",
                 "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
@@ -288,51 +278,9 @@
             "output_schema": {
               "type": "object",
               "properties": {
-                "sip": {
-                  "type": "object",
-                  "required": [
-                    "service_desk_info"
-                  ],
-                  "properties": {
-                    "service_desk_info": {
-                      "type": "object",
-                      "required": [
-                        "uri",
-                        "transfer_method"
-                      ],
-                      "properties": {
-                        "uri": {
-                          "type": "string"
-                        },
-                        "transfer_method": {
-                          "type": "string"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "genesys_audio_connector": {
-                  "type": "object",
-                  "properties": {
-                    "routing_skill": {
-                      "type": "string"
-                    },
-                    "priority": {
-                      "type": "string"
-                    }
-                  }
-                },
                 "genesys_bot_connector": {
                   "type": "object",
-                  "properties": {
-                    "routing_skill": {
-                      "type": "string"
-                    },
-                    "priority": {
-                      "type": "string"
-                    }
-                  }
+                  "properties": {}
                 }
               },
               "additionalProperties": false
@@ -340,56 +288,7 @@
           },
           "output_map": {
             "spec": {
-              "maps": [
-                {
-                  "target_variable": "self.output.sip.service_desk_info.uri",
-                  "value_expression": "tel:+1xxx",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.sip.service_desk_info.transfer_method",
-                  "value_expression": "referer",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_audio_connector.routing_skill",
-                  "value_expression": "customer_care",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_audio_connector.priority",
-                  "value_expression": "'high' if flow.input.condition_id == 'frustration' else 'normal'",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "pyExpression"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_bot_connector.routing_skill",
-                  "value_expression": "customer_care",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_bot_connector.priority",
-                  "value_expression": "'high' if flow.input.condition_id == 'frustration' else 'normal'",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "pyExpression"
-                  }
-                }
-              ]
+              "maps": []
             }
           }
         },
@@ -503,6 +402,6 @@
   "metadata": {
     "is_customercare_escalation": true,
     "source_kind": "adk/python",
-    "compiled_on": "2026-10-23T04:05:08.434449+00:00"
+    "compiled_on": "2026-10-23T20:39:14.388960+00:00"
   }
 }

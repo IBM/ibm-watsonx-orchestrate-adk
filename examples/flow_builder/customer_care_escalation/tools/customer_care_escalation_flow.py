@@ -67,45 +67,93 @@ def build_customer_care_escalation_flow(aflow: Flow = None) -> Flow:
         display_name="Escalate to Live Agent",
     )
 
-    transfer_end_node.configure_channel(
-        name=TransferChannelType.SIP,
-        agent_available="Let me connect you with a support specialist who can help further.",
-        agent_unavailable="All our agents are currently unavailable. I'll continue assisting you.",
-    )
-    transfer_end_node.map_output_variable(
-        channel=TransferChannelType.SIP,
-        property_path="service_desk_info.uri",
-        expression="tel:+1xxx",
-        assignment_type="literal",
-    ).map_output_variable(
-        channel=TransferChannelType.SIP,
-        property_path="service_desk_info.transfer_method",
-        expression="referer",
-        assignment_type="literal",
-    )
+    # ---------------------------------------------------------------------------
+    # Channel configuration (SAMPLES)
+    # ---------------------------------------------------------------------------
+    # The sections below are samples showing how to configure each transfer channel
+    # on the Transfer End Node. Only the Genesys Bot Connector sample is enabled;
+    # the SIP and Genesys Audio Connector samples are commented out so you only
+    # enable the channels your agent is actually deployed on.
+    #
+    # How to use them:
+    #   1. Find the section for the channel(s) you want to support.
+    #   2. Uncomment the whole section (all lines of that section).
+    #   3. Replace the sample values with your own (messages, phone number, custom
+    #      properties, ...).
+    #   4. Make sure the channel is listed in the channel_type check of the
+    #      "Check channel" branch (check_channel_branch below); otherwise the flow
+    #      answers "unsupported channel" before reaching this node.
+    #
+    # Parameters shared by every configure_channel() call:
+    #   - name:              the channel to configure (a TransferChannelType value).
+    #   - agent_available:   message shown to the customer when a live agent can
+    #                        take the conversation.
+    #   - agent_unavailable: message shown when no live agent is available; the
+    #                        conversation stays with the assistant.
 
-    transfer_end_node.configure_channel(
-        name=TransferChannelType.GENESYS_AUDIO_CONNECTOR,
-        agent_available="Let me connect you with a support specialist who can help further.",
-        agent_unavailable="All our agents are currently unavailable. I'll continue assisting you.",
-    ).add_custom_property(
-        "routing_skill",
-        value="customer_care",
-    ).add_custom_property(
-        "priority",
-        expression="'high' if flow.input.condition_id == 'frustration' else 'normal'",
-    )
+    # ---------------------------------------------------------------------------
+    # Sample A - SIP channel
+    # If you configure the SIP channel, uncomment the section below and set the
+    # SIP properties that tell the runtime where to transfer the call:
+    #   - service_desk_info.uri:             the transfer destination, for example a
+    #                                        phone number such as "tel:+15551234567".
+    #                                        REPLACE the "tel:+1xxx" placeholder.
+    #   - service_desk_info.transfer_method: how the call is transferred
+    #                                        (here "refer", a SIP REFER).
+    # These are built-in SIP properties, so they are populated with
+    # map_output_variable() rather than add_custom_property().
+    # ---------------------------------------------------------------------------
+    # transfer_end_node.configure_channel(
+    #     name=TransferChannelType.SIP,
+    #     agent_available="Let me connect you with a support specialist who can help further.",
+    #     agent_unavailable="All our agents are currently unavailable. I'll continue assisting you.",
+    # )
+    # transfer_end_node.map_output_variable(
+    #     channel=TransferChannelType.SIP,
+    #     property_path="service_desk_info.uri",
+    #     expression='"tel:+1xxx"', # change this to actual transfer number
+    #     assignment_type="literal"
+    # ).map_output_variable(
+    #     channel=TransferChannelType.SIP,
+    #     property_path="service_desk_info.transfer_method",
+    #     expression='"refer"',
+    #     assignment_type="literal"
+    # )
 
+    # ---------------------------------------------------------------------------
+    # Sample B - Genesys Audio Connector channel (with custom properties)
+    # If you configure the Genesys Audio Connector channel, uncomment the section
+    # below and add the custom properties your Genesys routing needs. Each
+    # add_custom_property() call adds your own field to the transfer metadata:
+    #   - value="...":      a fixed value. The value is evaluated as an expression,
+    #                       so a string literal needs inner quotes: '"Gold++"'.
+    #   - expression="...": a value computed at runtime from the flow, for example
+    #                       from flow.input.condition_id.
+    # Replace "customer_tier" and "priority" with the property names your Genesys
+    # routing rules expect, or remove them if you do not need any.
+    # ---------------------------------------------------------------------------
+    # transfer_end_node.configure_channel(
+    #     name=TransferChannelType.GENESYS_AUDIO_CONNECTOR,
+    #     agent_available="Let me connect you with a support specialist who can help further.",
+    #     agent_unavailable="All our agents are currently unavailable. I'll continue assisting you.",
+    # ).add_custom_property(
+    #     "customer_tier",
+    #     value='"Gold++"'
+    # ).add_custom_property(
+    #     "priority",
+    #     expression="'high' if flow.input.condition_id == 'frustration' else 'normal'",
+    # )
+
+    # ---------------------------------------------------------------------------
+    # Sample C - Genesys Bot Connector channel (minimal) - ENABLED
+    # This sample is left active. No extra properties are required for this
+    # channel. If your Genesys setup needs additional data on the transfer, chain
+    # .add_custom_property(...) calls after configure_channel() (see Sample B).
+    # ---------------------------------------------------------------------------
     transfer_end_node.configure_channel(
         name=TransferChannelType.GENESYS_BOT_CONNECTOR,
         agent_available="Let me connect you with a support specialist who can help further.",
         agent_unavailable="All our agents are currently unavailable. I'll continue assisting you.",
-    ).add_custom_property(
-        "routing_skill",
-        value="customer_care",
-    ).add_custom_property(
-        "priority",
-        expression="'high' if flow.input.condition_id == 'frustration' else 'normal'",
     )
 
     # UserFlow Edges
