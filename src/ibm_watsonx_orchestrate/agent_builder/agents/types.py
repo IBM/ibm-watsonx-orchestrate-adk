@@ -261,20 +261,6 @@ class CoordinationMode(str, Enum):
     def __repr__(self):
         return repr(self.value)
 
-class CoordinationMode(str, Enum):
-    """Supported values for the agent coordination field.
-    
-    Only 'parallel' needs to be declared — the default behaviour (absent field)
-    is sequential and requires no explicit value.
-    """
-    PARALLEL = "parallel"
-
-    def __str__(self):
-        return self.value
-
-    def __repr__(self):
-        return repr(self.value)
-
 # Styles whose runtime injects the escalation prompt; the server ignores escalation on all others
 ESCALATION_SUPPORTED_STYLES = (AgentStyle.DEFAULT, AgentStyle.REACT, AgentStyle.REACT_INTRINSIC, AgentStyle.REACT_CORE)
 
