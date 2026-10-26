@@ -1155,6 +1155,41 @@ class TestPublishOrUpdateModels:
 
         assert f"Multiple models with the name '{self.mock_model.name}' found. Failed to update model" in captured
 
+    def test_publish_or_update_models_embedding_validates(self, caplog):
+        mock_models_client = MockModelsClient(get_draft_by_name_response=[])
+        embedding_model = VirtualModel(
+            name="test_embedding",
+            model_type=ModelType.EMBEDDING,
+        )
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.instantiate_client") as instantiate_client_mock, \
+             patch.object(ModelsController, "validate_model") as validate_model_mock:
+            instantiate_client_mock.side_effect = lambda x: mock_instantiate_client(x, mock_models_client=mock_models_client)
+
+            mc = ModelsController()
+            mc.publish_or_update_models(model=embedding_model, skip_validation=False)
+
+            validate_model_mock.assert_called_once_with(embedding_model.name)
+
+        captured = caplog.text
+        assert f"Successfully added the model '{embedding_model.name}'" in captured
+
+    def test_publish_or_update_models_embedding_skip_validation(self, caplog):
+        mock_models_client = MockModelsClient(get_draft_by_name_response=[])
+        embedding_model = VirtualModel(
+            name="test_embedding",
+            model_type=ModelType.EMBEDDING,
+        )
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.models.models_controller.instantiate_client") as instantiate_client_mock, \
+             patch.object(ModelsController, "validate_model") as validate_model_mock:
+            instantiate_client_mock.side_effect = lambda x: mock_instantiate_client(x, mock_models_client=mock_models_client)
+
+            mc = ModelsController()
+            mc.publish_or_update_models(model=embedding_model, skip_validation=True)
+
+            validate_model_mock.assert_not_called()
+
 
 class TestRemoveModel:
     mock_model_name = "test_model"
