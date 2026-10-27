@@ -386,7 +386,7 @@ class ModelsController:
         else:
             self.publish_model(model=model)
         
-        if not skip_validation and model.model_type != ModelType.EMBEDDING:
+        if not skip_validation:
             self.validate_model(model.name)
     
     def publish_model(self, model: VirtualModel) -> None:
