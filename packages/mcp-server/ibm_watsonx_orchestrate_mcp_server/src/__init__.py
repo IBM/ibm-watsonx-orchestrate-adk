@@ -14,6 +14,7 @@ from .server.mcp_tools import __tools__ as server_tools
 
 # Adding 'orchestrate environment' commands to MCP Server:
 from .environment.mcp_tools import __tools__ as environment_tools
+from .evaluate.mcp_tools import __tools__ as evaluate_tools
 
 __all_tools__ = (
     agent_tools
@@ -29,5 +30,6 @@ __all_tools__ = (
     + chat_tools
     + server_tools
     + environment_tools
+    + evaluate_tools
     + [check_version]
 )
