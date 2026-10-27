@@ -1027,6 +1027,81 @@ def test_inject_context_extension_absent_leaves_paths_none():
     assert binding.context_response_body_path is None
 
 
+def _meta_spec(meta_ext=None, audience_ext=None):
+    op = {
+        'operationId': 'get_balance',
+        'description': 'Get the account balance.',
+        'responses': {'200': {'description': 'ok', 'content': {'application/json': {'schema': {'type': 'object'}}}}},
+    }
+    if meta_ext is not None:
+        op['x-ibm-orchestrate-meta'] = meta_ext
+    if audience_ext is not None:
+        op['x-ibm-orchestrate-audience'] = audience_ext
+    return {
+        'openapi': '3.0.3',
+        'info': {'title': 'Test', 'version': '1.0.0'},
+        'servers': [{'url': 'http://localhost:8901'}],
+        'paths': {'/balance': {'get': op}},
+    }
+
+
+def test_meta_extension_parsed_into_binding():
+    """x-ibm-orchestrate-meta and x-ibm-orchestrate-audience are written to
+    binding.openapi so TRM can read _meta / audience from the response."""
+    tool = create_openapi_json_tool(
+        _meta_spec(
+            {'response_header': True, 'response_body_path': '$._meta'},
+            {'response_header': True, 'response_body_path': '$.audience'},
+        ),
+        http_path='/balance',
+        http_method='GET',
+    )
+    binding = tool.__tool_spec__.binding.openapi
+    assert binding.meta_response_header is True
+    assert binding.meta_response_body_path == '$._meta'
+    assert binding.audience_response_header is True
+    assert binding.audience_response_body_path == '$.audience'
+
+
+def test_audience_is_not_read_from_meta_extension():
+    """Audience is its own extension: audience keys under x-ibm-orchestrate-meta are ignored."""
+    tool = create_openapi_json_tool(
+        _meta_spec({'audience_response_header': True, 'audience_response_body_path': '$.audience'}),
+        http_path='/balance',
+        http_method='GET',
+    )
+    binding = tool.__tool_spec__.binding.openapi
+    assert binding.audience_response_header is None
+    assert binding.audience_response_body_path is None
+
+
+def test_meta_extension_partial():
+    """Only the fields present are set; the rest stay None."""
+    tool = create_openapi_json_tool(
+        _meta_spec({'response_body_path': '$.orchestrate'}),
+        http_path='/balance',
+        http_method='GET',
+    )
+    binding = tool.__tool_spec__.binding.openapi
+    assert binding.meta_response_body_path == '$.orchestrate'
+    assert binding.meta_response_header is None
+    assert binding.audience_response_header is None
+    assert binding.audience_response_body_path is None
+
+
+def test_meta_extension_absent_leaves_fields_none():
+    """No x-ibm-orchestrate-meta → all four fields stay None and are not sent."""
+    tool = create_openapi_json_tool(_meta_spec(), http_path='/balance', http_method='GET')
+    binding = tool.__tool_spec__.binding.openapi
+    assert binding.meta_response_header is None
+    assert binding.meta_response_body_path is None
+    assert binding.audience_response_header is None
+    assert binding.audience_response_body_path is None
+    dumped = binding.model_dump(exclude_none=True)
+    assert not any(k.startswith(('meta_', 'audience_')) for k in dumped)
+
+
+
 # ---------------------------------------------------------------------------
 # SSRF prevention tests (CVE #100271 / PVR0899649)
 # Verify that remote $ref values inside a locally-supplied OpenAPI spec are
