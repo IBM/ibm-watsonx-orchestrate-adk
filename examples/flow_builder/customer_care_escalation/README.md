@@ -15,7 +15,9 @@ This example demonstrates how to build such an escalation workflow.
 1. **Check channel** — verifies the current channel
    (`genesys_bot_connector`, `genesys_audio_connector`, or `sip`) supports live-agent
    transfer.  Unsupported channels receive an explanatory message and the flow ends
-   gracefully.
+   gracefully.  Note: only `genesys_bot_connector` is enabled in the active Transfer End
+   node configuration by default; `sip` and `genesys_audio_connector` are provided as
+   opt-in samples (commented out) that you uncomment and customise for your deployment.
 
 2. **Handle escalation conditions** — routes to a channel-specific user message based on
    the `condition_id` input:
@@ -25,9 +27,11 @@ This example demonstrates how to build such an escalation workflow.
    | `frustration` | "We are here to help. Please stay on this channel…" |
    | *(anything else)* | Generic condition message |
 
-3. **Transfer End node** — triggers the live-agent handoff via Genesys Bot Connector,
-   Genesys Audio Connector, or SIP.  SIP has a required, built-in `service_desk_info`
-   object carrying the SIP URI and transfer method, populated with
+3. **Transfer End node** — triggers the live-agent handoff.  By default only
+   **Genesys Bot Connector** is active.  SIP and Genesys Audio Connector are included as
+   commented-out samples; uncomment the relevant section in
+   `tools/customer_care_escalation_flow.py` to enable them.  SIP requires a built-in
+   `service_desk_info` object carrying the SIP URI and transfer method, populated with
    `map_output_variable()`.
 
 ---
@@ -98,12 +102,12 @@ transfer_end_node.configure_channel(
 transfer_end_node.map_output_variable(
     channel=TransferChannelType.SIP,
     property_path="service_desk_info.uri",
-    expression="tel:+1xxx",
+    expression='"tel:+1xxx"',  # replace with your actual transfer number
     assignment_type="literal",
 ).map_output_variable(
     channel=TransferChannelType.SIP,
     property_path="service_desk_info.transfer_method",
-    expression="referer",
+    expression='"refer"',
     assignment_type="literal",
 )
 ```
@@ -122,8 +126,19 @@ transfer_end_node.map_output_variable(
 
 For fields you define yourself, `configure_channel(...).add_custom_property(...)` adds the
 property to the channel's schema and populates it: `value=` for a fixed value,
-`expression=` for a flow expression.  The Genesys channels in this example use it to pass
-a routing skill and a priority:
+`expression=` for a flow expression.
+
+The Genesys Bot Connector channel requires no extra properties by default:
+
+```python
+transfer_end_node.configure_channel(
+    name=TransferChannelType.GENESYS_BOT_CONNECTOR,
+    agent_available="Agent available",
+    agent_unavailable="Agent unavailable",
+)
+```
+
+If your Genesys setup needs additional routing data, chain `add_custom_property()` calls:
 
 ```python
 transfer_end_node.configure_channel(
@@ -131,8 +146,8 @@ transfer_end_node.configure_channel(
     agent_available="Agent available",
     agent_unavailable="Agent unavailable",
 ).add_custom_property(
-    "routing_skill",
-    value="customer_care",
+    "customer_tier",
+    value='"Gold++"',
 ).add_custom_property(
     "priority",
     expression="'high' if flow.input.condition_id == 'frustration' else 'normal'",
