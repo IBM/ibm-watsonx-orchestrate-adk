@@ -85,11 +85,10 @@
             ],
             "fields": [
               {
-                "name": "message_7ef0f7",
+                "name": "text_output_7ef0f7",
                 "kind": "text",
                 "text": "Attempted to transfer to a live agent but channel, {flow.input.channel_type}, does not support this action.\n\nCheck out our website for further assistance.",
                 "direction": "output",
-                "display_name": "Unsupported channel",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -99,8 +98,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_7ef0f7": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -115,11 +132,10 @@
             ],
             "fields": [
               {
-                "name": "message_c873f9",
+                "name": "text_output_c873f9",
                 "kind": "text",
                 "text": "You asked to speak to a live agent.\n\nI will connect you shortly.",
                 "direction": "output",
-                "display_name": "Message - human_request",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -129,8 +145,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_c873f9": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -145,11 +179,10 @@
             ],
             "fields": [
               {
-                "name": "message_c54899",
+                "name": "text_output_c54899",
                 "kind": "text",
                 "text": "We are here to help.\n\nPlease stay on this channel and I will connect you to a live agent immediately.",
                 "direction": "output",
-                "display_name": "Message - frustration",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -159,8 +192,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_c54899": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -175,11 +226,10 @@
             ],
             "fields": [
               {
-                "name": "message_231e34",
+                "name": "text_output_231e34",
                 "kind": "text",
                 "text": "Condition detected: {flow.input.condition_id}\n\nI will connect you to a live agent shortly.",
                 "direction": "output",
-                "display_name": "Message - others",
                 "input_schema": {
                   "type": "object",
                   "properties": {
@@ -189,8 +239,26 @@
                   },
                   "required": [
                     "value"
-                  ]
-                }
+                  ],
+                  "in_field": null
+                },
+                "uiSchema": {
+                  "ui:widget": "DataWidget",
+                  "ui:options": {
+                    "label": false
+                  }
+                },
+                "jsonSchema": {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "text_output_231e34": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "spec_version": "2.0"
               }
             ]
           }
@@ -202,16 +270,6 @@
             "display_name": "Escalate to Live Agent",
             "channels": [
               {
-                "name": "sip",
-                "agent_available": "Let me connect you with a support specialist who can help further.",
-                "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
-              },
-              {
-                "name": "genesys_audio_connector",
-                "agent_available": "Let me connect you with a support specialist who can help further.",
-                "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
-              },
-              {
                 "name": "genesys_bot_connector",
                 "agent_available": "Let me connect you with a support specialist who can help further.",
                 "agent_unavailable": "All our agents are currently unavailable. I'll continue assisting you."
@@ -220,51 +278,9 @@
             "output_schema": {
               "type": "object",
               "properties": {
-                "sip": {
-                  "type": "object",
-                  "required": [
-                    "service_desk_info"
-                  ],
-                  "properties": {
-                    "service_desk_info": {
-                      "type": "object",
-                      "required": [
-                        "uri",
-                        "transfer_method"
-                      ],
-                      "properties": {
-                        "uri": {
-                          "type": "string"
-                        },
-                        "transfer_method": {
-                          "type": "string"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "genesys_audio_connector": {
-                  "type": "object",
-                  "properties": {
-                    "routing_skill": {
-                      "type": "string"
-                    },
-                    "priority": {
-                      "type": "string"
-                    }
-                  }
-                },
                 "genesys_bot_connector": {
                   "type": "object",
-                  "properties": {
-                    "routing_skill": {
-                      "type": "string"
-                    },
-                    "priority": {
-                      "type": "string"
-                    }
-                  }
+                  "properties": {}
                 }
               },
               "additionalProperties": false
@@ -272,56 +288,7 @@
           },
           "output_map": {
             "spec": {
-              "maps": [
-                {
-                  "target_variable": "self.output.sip.service_desk_info.uri",
-                  "value_expression": "tel:+1xxx",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.sip.service_desk_info.transfer_method",
-                  "value_expression": "referer",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_audio_connector.routing_skill",
-                  "value_expression": "customer_care",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_audio_connector.priority",
-                  "value_expression": "'high' if flow.input.condition_id == 'frustration' else 'normal'",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "pyExpression"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_bot_connector.routing_skill",
-                  "value_expression": "customer_care",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "literal"
-                  }
-                },
-                {
-                  "target_variable": "self.output.genesys_bot_connector.priority",
-                  "value_expression": "'high' if flow.input.condition_id == 'frustration' else 'normal'",
-                  "has_no_value": false,
-                  "metadata": {
-                    "assignmentType": "pyExpression"
-                  }
-                }
-              ]
+              "maps": []
             }
           }
         },
@@ -435,6 +402,6 @@
   "metadata": {
     "is_customercare_escalation": true,
     "source_kind": "adk/python",
-    "compiled_on": "2026-10-08T05:17:02.650682+00:00"
+    "compiled_on": "2026-10-23T20:39:14.388960+00:00"
   }
 }
