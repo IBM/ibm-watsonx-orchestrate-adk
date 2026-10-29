@@ -2278,7 +2278,7 @@ class UserForm(BaseModel):
         # Validate inputs
         ensure_datamap(initial_value, "initial value")
         ensure_datamap(minimum_value, "minimum_value")
-        ensure_datamap(minimum_value, "maximum_value")
+        ensure_datamap(maximum_value, "maximum_value")
         
         # Customize input schema based on parameters
         num_type = "integer" if is_integer else "number"
@@ -2292,7 +2292,13 @@ class UserForm(BaseModel):
             add_assignment(initial_value, maximum_value)
         elif maximum_value is not None:
             initial_value = maximum_value
-        
+
+        # runtime only evaluates properties declared in input_schema
+        if minimum_value is not None:
+            schemas["input_schema"].properties["minimum"] = {"type": num_type}
+        if maximum_value is not None:
+            schemas["input_schema"].properties["maximum"] = {"type": num_type}
+
         # Create the field
         userfield = UserField(
             name=name,

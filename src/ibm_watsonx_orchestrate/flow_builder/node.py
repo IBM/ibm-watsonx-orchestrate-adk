@@ -627,8 +627,8 @@ class UserNode(Node):
              is_integer: Whether the field should accept only integers. If False, accepts decimal numbers. Defaults to True.
              help_text: Optional help text for the field.
              default: Optional default value for the field, passed as DataMap.
-             minimum: Optional minimum allowed value, passed as DataMap.
-             maximum: Optional maximum allowed value, passed as DataMap.
+             minimum: Optional minimum allowed value, passed as DataMap. Use target_variable="self.input.minimum".
+             maximum: Optional maximum allowed value, passed as DataMap. Use target_variable="self.input.maximum".
 
          Returns:
              UserField: The created number input field.

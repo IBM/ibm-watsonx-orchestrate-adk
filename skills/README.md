@@ -30,7 +30,13 @@ This skill set covers the complete journey of building enterprise AI agent solut
 
 7. **customercare-mcp-builder** - Expert guide for building production-ready MCP servers for customer care agents, covering transaction patterns, widget types, context management, agent handoff, and complete reference implementations.
 
-Together, these skills create a **closed-loop system** for designing, building, documenting, debugging, evaluating, and maintaining enterprise-grade watsonx Orchestrate solutions — and now includes a dedicated **architecture advisor** for validating agentic workflow designs before deployment.
+8. **agentic-workflow-advisor** - Performs static architecture analysis of watsonx Orchestrate agentic workflow JSON artefacts, running 6 detection checks and returning a prioritised report grouped by High, Medium, and Low impact.
+
+9. **wxo-test-case-generation** - Guides the full test-case generation lifecycle: discovering scenario families, proposing concrete tests, clarifying intent, and producing validated unified test case JSON files with tool-call steps and LLM assertions.
+
+10. **wxo-validate-test-case** - Validates unified test case JSON files against a live watsonx Orchestrate agent by directing the agent through the declared tool chain, classifying failures, and offering remediation for bad test cases.
+
+Together, these skills create a **closed-loop system** for designing, building, documenting, debugging, evaluating, and maintaining enterprise-grade watsonx Orchestrate solutions — including a dedicated **architecture advisor** for pre-deployment workflow review and a complete **test case authoring and validation** pipeline for agent quality assurance.
 
 ---
 
@@ -213,6 +219,43 @@ Performs **static architecture analysis** of watsonx Orchestrate agentic workflo
 
 ---
 
+### 9. wxo-test-case-generation
+**Location:** `wxo-test-case-generation/SKILL.md`
+
+Guides the full **test-case generation lifecycle** for a watsonx Orchestrate agent. Starting from an agent definition and its registered tools, it progressively moves from broad capability discovery to concrete, validated test cases with minimal user effort.
+
+**Best for:** Authors who need to create agent evaluation test cases from scratch, from existing support tickets, or from behavioural checklists
+
+**Key Capabilities:**
+- Discovering scenario families from agent definition and tool definitions
+- Proposing concrete test cases grouped by capability and scenario
+- Clarifying test-defining inputs only when genuinely needed — skipping unnecessary form-filling
+- Generating unified test case JSON files with `tool_call` steps, dependency graphs, and `assert_llm` assertions (no `summarize` step)
+- Running the format check (`format_check.py`) and direct strict validation via the Orchestrate MCP `chat_with_agent` tool before saving
+- Running Story Review and Assertion Review subagents after validation to refine the story and assertions
+- Uploading finalised test cases via the Orchestrate MCP `upload_test_case` tool
+- Producing a summary of scenarios chosen and test files saved
+
+---
+
+### 10. wxo-validate-test-case
+**Location:** `wxo-validate-test-case/SKILL.md`
+
+Validates unified test case JSON files against a **live watsonx Orchestrate agent** by directing the agent through the declared tool chain, preserving conversation context for dependent steps, and classifying all failures.
+
+**Best for:** Running regression or acceptance validation of existing test case files against a deployed agent
+
+**Key Capabilities:**
+- Accepting a single `.json` test file or a directory of test files
+- Validating the `goals` dependency graph and fixture structure before contacting the agent
+- Driving the agent through each `tool_call` step via the Orchestrate MCP `chat_with_agent` tool with `include_reasoning=True`
+- Handling chained tool steps in a single conversation thread
+- Classifying failures into `AGENT_FAILURE`, `EXTERNAL_FAILURE`, `BAD_TEST_CASE / invalid_fixture`, `BAD_TEST_CASE / stale_data`, and `BAD_TEST_CASE / underspecified_story`
+- Producing a run-status table, failure classification table, and aggregate summary
+- Offering remediation for `BAD_TEST_CASE` failures, including re-opening `wxo-test-case-generation` to regenerate affected tests
+
+---
+
 ## How They Fit Together
 
 A typical end-to-end workflow looks like:
@@ -237,6 +280,8 @@ This creates a **closed-loop system** where:
 3. **wxo-builder** implements the technical solution
 4. **wxo-analyzer** validates, documents, and identifies improvements
 5. **telemetry-analyzer** debugs production issues from live telemetry traces
+6. **wxo-test-case-generation** authors validated test cases for agent quality assurance
+7. **wxo-validate-test-case** runs those test cases against a live agent and classifies failures
 
 ---
 
@@ -322,6 +367,8 @@ Each skill follows the Skills format:
 - **customercare-mcp-builder**: `customercare-mcp-builder/SKILL.md`
 - **telemetry-analyzer**: `telemetry-analyzer/SKILL.md`
 - **agentic-workflow-advisor**: `agentic-workflow-advisor/SKILL.md`
+- **wxo-test-case-generation**: `wxo-test-case-generation/SKILL.md`
+- **wxo-validate-test-case**: `wxo-validate-test-case/SKILL.md`
 - **Reference Examples**: `customercare-mcp-builder/references/examples.md`
 - **IBM watsonx Orchestrate ADK**: https://github.com/IBM/ibm-watsonx-orchestrate-adk
 - **MCP Server**: `packages/mcp-server/ibm_watsonx_orchestrate_mcp_server/`
