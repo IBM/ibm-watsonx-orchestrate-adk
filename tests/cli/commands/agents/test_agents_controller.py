@@ -2665,3 +2665,30 @@ class TestAgentsControllerEscalationPrompt:
             agents_controller.show_escalation_prompt("a", show_default=show_default)
 
         assert expected in capsys.readouterr().out
+
+
+class TestImportAgentCollaborators:
+    """Test importing agents with collaborator counts exceeding the default 10."""
+
+    def test_import_agent_with_exceeded_collaborators_succeeds_with_warning(self, tmp_path, caplog):
+        """Importing an agent YAML with 11 collaborators (AskHR scenario) logs a warning and succeeds."""
+        import logging
+        import yaml
+        agent_spec = {
+            "spec_version": "v1",
+            "kind": "native",
+            "name": "askhr_supervisor",
+            "description": "HR supervisor agent",
+            "llm": "watsonx/ibm/granite-3-8b-instruct",
+            "collaborators": [f"hr_domain_{i}" for i in range(11)],
+        }
+        spec_file = tmp_path / "askhr.yaml"
+        spec_file.write_text(yaml.dump(agent_spec))
+
+        with caplog.at_level(logging.WARNING):
+            agents = AgentsController.import_agent(file=str(spec_file))
+
+        assert len(agents) == 1
+        assert len(agents[0].collaborators) == 11
+        assert any("11 collaborators" in r.message for r in caplog.records)
+        assert any("exceeds the maximum of 10" in r.message for r in caplog.records)
