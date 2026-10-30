@@ -16,9 +16,8 @@ requires-python = ">=3.11, <3.15"
 dependencies = [
     "typing-extensions>=4.4.0",
     "pyyaml>=6.0.2,<7.0.0",
-    "fastmcp>=2.10,<=2.14.5",
+    "fastmcp>=3.2.0",
     "ibm-watsonx-orchestrate>=1.16.0",
-    "authlib>=1.6.3",
 ]
 
 [tool.hatch.build.targets.wheel]
