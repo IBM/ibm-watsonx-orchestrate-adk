@@ -395,12 +395,16 @@ class AgentsController:
             logger.info(f"Detected ZIP file, initiating bulk import from '{file}'")
             return AgentsController._import_from_zip(file, app_id)
 
-        agents = parse_file(file)
-        for agent in agents:
-            if app_id and agent.kind != AgentKind.NATIVE and agent.kind != AgentKind.ASSISTANT:
-                agent.app_id = app_id
+        token = validation_context.set("import")
+        try:
+            agents = parse_file(file)
+            for agent in agents:
+                if app_id and agent.kind != AgentKind.NATIVE and agent.kind != AgentKind.ASSISTANT:
+                    agent.app_id = app_id
 
-        return agents
+            return agents
+        finally:
+            validation_context.reset(token)
     @staticmethod
     def _import_from_zip(zip_path: str, app_id: str | None = None) -> List[Agent | CustomAgent | ExternalAgent | AssistantAgent]:
         if not zipfile.is_zipfile(zip_path):
@@ -734,16 +738,20 @@ class AgentsController:
         sorted_agents = AgentsController._topological_sort_agents(agent_data)
         
         imported_agents = []
-        for agent_info in sorted_agents:
-            try:
-                agents = parse_file(agent_info['file_path'])
-                for agent in agents:
-                    if app_id and agent.kind != AgentKind.NATIVE and agent.kind != AgentKind.ASSISTANT:
-                        agent.app_id = app_id
-                imported_agents.extend(agents)
-                logger.info(f"  ✓ Imported agent '{agent_info['name']}' from {Path(agent_info['file_path']).name}")
-            except Exception as e:
-                logger.warning(f"  ✗ Failed to import agent '{agent_info['name']}' from {Path(agent_info['file_path']).name}: {e}")
+        token = validation_context.set("import")
+        try:
+            for agent_info in sorted_agents:
+                try:
+                    agents = parse_file(agent_info['file_path'])
+                    for agent in agents:
+                        if app_id and agent.kind != AgentKind.NATIVE and agent.kind != AgentKind.ASSISTANT:
+                            agent.app_id = app_id
+                    imported_agents.extend(agents)
+                    logger.info(f"  ✓ Imported agent '{agent_info['name']}' from {Path(agent_info['file_path']).name}")
+                except Exception as e:
+                    logger.warning(f"  ✗ Failed to import agent '{agent_info['name']}' from {Path(agent_info['file_path']).name}: {e}")
+        finally:
+            validation_context.reset(token)
         
         return imported_agents
 

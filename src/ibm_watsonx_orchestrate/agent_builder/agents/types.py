@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 import contextvars
@@ -29,6 +30,28 @@ from ibm_watsonx_orchestrate.agent_builder.tools.types import JsonSchemaObject
 
 
 logger = logging.getLogger(__name__)
+
+
+def _get_max_collaborators() -> Optional[int]:
+    """Get the maximum number of direct collaborators allowed for an agent.
+
+    Can be configured via WO_MAX_COLLABORATORS or WXO_MAX_COLLABORATORS environment variable.
+    Setting to 0, negative, or 'unlimited'/'none' disables the limit check.
+    Default is 10.
+    """
+    raw_val = os.getenv("WO_MAX_COLLABORATORS") or os.getenv("WXO_MAX_COLLABORATORS")
+    if raw_val is not None:
+        raw_val = raw_val.strip().lower()
+        if raw_val in ("none", "unlimited", "disable", "disabled", "false"):
+            return None
+        try:
+            val = int(raw_val)
+            return None if val <= 0 else val
+        except ValueError:
+            logger.warning(
+                f"Invalid value '{raw_val}' for WO_MAX_COLLABORATORS/WXO_MAX_COLLABORATORS. Using default limit of 10."
+            )
+    return 10
 
 
 def get_default_llm():
@@ -401,15 +424,18 @@ def validate_agent_fields(values: dict) -> dict:
         if collaborator == name:
             raise BadRequest(f"Circular reference detected. The agent '{name}' cannot contain itself as a collaborator")
 
-    if len(collaborators) > 10:
+    max_collaborators = _get_max_collaborators()
+    if max_collaborators is not None and len(collaborators) > max_collaborators:
         context = validation_context.get()
-        if context in ("list", "get", "get_by_id", "prefetch"):
+        if context in ("list", "get", "get_by_id", "prefetch", "import"):
             logger.warning(
                 f"Agent '{values.get('name')}' has {len(collaborators)} collaborators, "
-                f"which exceeds the maximum of 10. It may not function correctly via the ADK CLI."
+                f"which exceeds the maximum of {max_collaborators}. It may not function correctly via the ADK CLI."
             )
         else:
-            raise BadRequest(f"An agent can have a maximum of 10 direct collaborators. Found {len(collaborators)}.")
+            raise BadRequest(
+                f"An agent can have a maximum of {max_collaborators} direct collaborators. Found {len(collaborators)}."
+            )
 
     coordination = values.get("coordination")
     if coordination is not None:
