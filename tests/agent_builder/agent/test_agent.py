@@ -482,3 +482,67 @@ class TestCoordinationMode:
 
         assert len(agent.collaborators) == 13
         assert any("13 collaborators" in r.message for r in caplog.records)
+
+    def test_max_collaborators_exceeded_warns_in_import_context(self, caplog):
+        """More than 10 collaborators should not raise during import — only warn."""
+        import logging
+        collaborators = [f"agent_{i}" for i in range(11)]
+        token = validation_context.set("import")
+        try:
+            with caplog.at_level(logging.WARNING):
+                agent = Agent(
+                    **self.BASE_SPEC,
+                    collaborators=collaborators,
+                )
+        finally:
+            validation_context.reset(token)
+
+        assert len(agent.collaborators) == 11
+        assert any("11 collaborators" in r.message for r in caplog.records)
+        assert any("exceeds the maximum of 10" in r.message for r in caplog.records)
+
+    def test_max_collaborators_env_var_override(self, monkeypatch):
+        """Setting WO_MAX_COLLABORATORS overrides the threshold."""
+        monkeypatch.setenv("WO_MAX_COLLABORATORS", "15")
+        collaborators = [f"agent_{i}" for i in range(15)]
+        agent = Agent(
+            **self.BASE_SPEC,
+            collaborators=collaborators,
+        )
+        assert len(agent.collaborators) == 15
+
+        # 16 should raise BadRequest outside lenient context
+        with pytest.raises(BadRequest, match="maximum of 15 direct collaborators"):
+            Agent(
+                **self.BASE_SPEC,
+                collaborators=[f"agent_{i}" for i in range(16)],
+            )
+
+    def test_max_collaborators_env_var_disabled(self, monkeypatch):
+        """Setting WO_MAX_COLLABORATORS to 0, 'none', or 'unlimited' disables enforcement."""
+        monkeypatch.setenv("WO_MAX_COLLABORATORS", "0")
+        collaborators = [f"agent_{i}" for i in range(25)]
+        agent = Agent(
+            **self.BASE_SPEC,
+            collaborators=collaborators,
+        )
+        assert len(agent.collaborators) == 25
+
+        monkeypatch.setenv("WO_MAX_COLLABORATORS", "unlimited")
+        agent2 = Agent(
+            **self.BASE_SPEC,
+            collaborators=collaborators,
+        )
+        assert len(agent2.collaborators) == 25
+
+    def test_max_collaborators_invalid_env_var_fallback(self, monkeypatch, caplog):
+        """Invalid non-integer WO_MAX_COLLABORATORS falls back to default 10 and warns."""
+        import logging
+        monkeypatch.setenv("WO_MAX_COLLABORATORS", "invalid_number")
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(BadRequest, match="maximum of 10 direct collaborators"):
+                Agent(
+                    **self.BASE_SPEC,
+                    collaborators=[f"agent_{i}" for i in range(11)],
+                )
+        assert any("Invalid value 'invalid_number'" in r.message for r in caplog.records)
