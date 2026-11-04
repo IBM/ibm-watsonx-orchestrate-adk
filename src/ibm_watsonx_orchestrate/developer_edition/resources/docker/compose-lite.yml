@@ -239,6 +239,8 @@ services:
       REACT_APP_VOICE_ENABLED: ${VOICE_ENABLED:-false}
       ENABLE_AGENT_DEBUG: "true"
       WXO_AGENT_ARCHITECT_URL: http://localhost:5321/api/v1
+      WXO_ANALYTICS_MFE_URL: http://localhost:5025
+      REACT_APP_LOAD_ANALYTICS_UI: ${REACT_APP_LOAD_ANALYTICS_UI:-false}
       ENABLE_AGENT_ARCHITECT_IN_ADK: "false"
       ENABLE_BUILD_WITH_BOB: "true"
     command: "./StartServer.sh"
@@ -305,6 +307,40 @@ services:
       - "3300:4025"
     healthcheck:
       test: curl -k http://localhost:4025/api/health --fail
+      interval: 5s
+      timeout: 60s
+      retries: 5
+
+  wxo-agent-analytics-ui:
+    image: ${AGENT_ANALYTICS_UI_REGISTRY:-us.icr.io/watson-orchestrate-private}/wxo-agent-analytics-ui:${AGENT_ANALYTICS_UI_TAG:-latest}
+    platform: linux/amd64
+    restart: unless-stopped
+    profiles: [langfuse, ibm-telemetry]
+    environment:
+      PORT: 5025
+      NODE_ENV: production
+      WXO_DEPLOYMENT_TYPE: "laptop"
+      DEPLOYMENT_PLATFORM: laptop
+      DEPLOYMENT_ENVIRONMENT: local
+      REACT_APP_ENVIRONMENT: local
+      TENANT_ID: ${REACT_APP_TENANT_ID}
+      REACT_APP_TENANT_ID: ${REACT_APP_TENANT_ID}
+      JWT_SECRET: ${JWT_SECRET}
+      WXO_SERVER_URL: http://wxo-server:4321
+      WXO_DOMAIN_URL: http://localhost:4321/api/v1
+      WXO_CHAT_URL: http://localhost:3000
+      WXO_BUILDER_URL: http://localhost:4025
+      AGENT_RUNTIME_ENDPOINT: http://wxo-server:4321
+      AGENTS_OPS_V3_RUNTIME_ENDPOINT: http://wxo-server:4321
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
+      LANGFUSE_PUBLIC_URL: http://localhost:3010
+      ALLOW_INSECURE_TLS: "true"
+    ports:
+      - "5025:5025"
+    depends_on:
+      - wxo-server
+    healthcheck:
+      test: curl http://localhost:5025/api/health --fail || exit 1
       interval: 5s
       timeout: 60s
       retries: 5
