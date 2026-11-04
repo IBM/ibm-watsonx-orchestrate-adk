@@ -1212,3 +1212,113 @@ class TestModelGatewayEnvConfigAuthorizationUrl:
             AUTHORIZATION_URL=custom_url,
         )
         assert cfg.AUTHORIZATION_URL == custom_url
+
+
+# ---------------------------------------------------------------------------
+# Observability & Analytics environment variable merging tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "langfuse,telemetry,expected_env_checks",
+    [
+        (
+            True,
+            False,
+            {
+                "LANGFUSE_ENABLED": "true",
+                "AGENT_OPS_V3": "true",
+                "AGENT_OPS_V3_SCHEMA_SETUP": "true",
+                "REACT_APP_LOAD_ANALYTICS_UI": "true",
+                "FLOW_TRACING_OTLP_ENDPOINT": "",
+            },
+        ),
+        (
+            False,
+            True,
+            {
+                "LANGFUSE_ENABLED": "true",
+                "USE_IBM_TELEMETRY": "true",
+                "AGENT_OPS_V3": "true",
+                "AGENT_OPS_V3_SCHEMA_SETUP": "true",
+                "REACT_APP_LOAD_ANALYTICS_UI": "true",
+                "FLOW_TRACING_OTLP_ENDPOINT": "http://jaeger:4318/v1/traces",
+            },
+        ),
+        (
+            False,
+            False,
+            {
+                "AGENT_OPS_V3_SCHEMA_SETUP": "false",
+                "FLOW_TRACING_OTLP_ENDPOINT": "",
+            },
+        ),
+    ],
+)
+def test_server_start_observability_env_merging(tmp_path, langfuse, telemetry, expected_env_checks):
+    """Test that server_start properly sets AGENT_OPS_V3, AGENT_OPS_V3_SCHEMA_SETUP, and REACT_APP_LOAD_ANALYTICS_UI."""
+    env_file = tmp_path / "test.env"
+    env_file.write_text("WATSONX_APIKEY=test-key\nWATSONX_SPACE_ID=test-space")
+
+    mock_vm_manager = MagicMock()
+    mock_vm_manager.start_server = MagicMock()
+
+    with (
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.confirm_accepts_license_agreement"),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.get_vm_manager", return_value=mock_vm_manager),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.run_compose_lite"),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.run_db_migration"),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.wait_for_wxo_server_health_check", return_value=True),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.DockerLoginService"),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.copy_files_to_cache", return_value=env_file),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.cleanup_orchestrate_cache"),
+        patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.refresh_local_credentials"),
+    ):
+        mock_env_service_instance = MagicMock()
+        mock_env_service_instance.get_user_env.return_value = {
+            "WATSONX_APIKEY": "test-key",
+            "WATSONX_SPACE_ID": "test-space",
+            "WXO_USER": "testuser",
+            "WXO_PASS": "testpass",
+        }
+        mock_env_service_instance.get_dev_edition_source_core.return_value = "internal"
+        mock_env_service_instance.prepare_server_env_vars.return_value = {
+            "WATSONX_APIKEY": "test-key",
+            "WATSONX_SPACE_ID": "test-space",
+            "WXO_USER": "testuser",
+            "WXO_PASS": "testpass",
+            "HEALTH_TIMEOUT": "1",
+        }
+
+        captured_merged_env = {}
+
+        def capture_write_merged_env(merged_dict):
+            captured_merged_env.update(merged_dict)
+            return env_file
+
+        mock_env_service_instance.write_merged_env_file.side_effect = capture_write_merged_env
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.server.server_command.EnvService", return_value=mock_env_service_instance):
+            from ibm_watsonx_orchestrate.cli.commands.server.server_command import server_start
+
+            server_start(
+                user_env_file=None,
+                experimental_with_langfuse=langfuse,
+                experimental_with_ibm_telemetry=telemetry,
+                persist_env_secrets=False,
+                accept_terms_and_conditions=True,
+                with_doc_processing=False,
+                custom_compose_file=None,
+                with_voice=False,
+                with_connections_ui=False,
+                with_langflow=False,
+                with_ai_builder=False,
+                sequential_image_pull=False,
+                cert_bundle_path=None,
+            )
+
+        for key, expected_val in expected_env_checks.items():
+            assert captured_merged_env.get(key) == expected_val, f"Mismatch for {key}: expected {expected_val}, got {captured_merged_env.get(key)}"
+
+        if not langfuse and not telemetry:
+            assert "REACT_APP_LOAD_ANALYTICS_UI" not in captured_merged_env
+            assert "USE_IBM_TELEMETRY" not in captured_merged_env
