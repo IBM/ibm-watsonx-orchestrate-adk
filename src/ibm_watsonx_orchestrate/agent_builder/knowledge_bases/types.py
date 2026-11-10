@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 from enum import Enum
 
-from pydantic import BaseModel, model_validator, Field
+from pydantic import BaseModel, model_validator, Field, ConfigDict
 
 
 class SpecVersion(str, Enum):
@@ -412,6 +412,8 @@ class ContentSourceType(str, Enum):
 
 class ContentSourceConfig(BaseModel):
     """Configuration for the external content source of a knowledge base."""
+    model_config = ConfigDict(extra="ignore")
+
     type: ContentSourceType = Field(
         ...,
         description="Type of external source (box, sharepoint, google_drive, etc.)"
