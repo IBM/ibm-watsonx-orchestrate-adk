@@ -29,6 +29,7 @@ tools-runtime:${TR_TAG}
 wxo-agent-runtime:${AR_TAG}
 jaeger-proxy:${JAEGER_PROXY_TAG}
 agentops-backend:${AGENT_ANALYTICS_TAG}
+wxo-agent-analytics-ui:${AGENT_ANALYTICS_UI_TAG}
 wxo-tempus-runtime:${FLOW_RUNTIME_TAG}
 wxo-prompt-optimizer:${CPE_TAG}
 document-processing/wo_doc_processing_service:${DOCPROC_DPS_TAG}

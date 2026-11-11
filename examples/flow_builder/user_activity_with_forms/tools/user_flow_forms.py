@@ -130,6 +130,14 @@ def build_user_form(aflow: Flow = None) -> Flow:
     data_map_age = DataMap()
     data_map_age.add(Assignment(target_variable="self.input.default", value_expression="25"))
     user_node_with_form.number_input_field(name="age", label="Age", required=True, help_text="Enter your age", default=data_map_age)
+    #Number: Quantity (with default, minimum and maximum; target_variable must be self.input.<name>)
+    data_map_qty_default = DataMap().add(Assignment(target_variable="self.input.default", value_expression="3"))
+    data_map_qty_min = DataMap().add(Assignment(target_variable="self.input.minimum", value_expression="1"))
+    data_map_qty_max = DataMap().add(Assignment(target_variable="self.input.maximum", value_expression="5"))
+    user_node_with_form.number_input_field(name="quantity", label="Quantity", help_text="Enter a value between 1 and 5",
+                                           default=data_map_qty_default, minimum=data_map_qty_min, maximum=data_map_qty_max)
+
+
 
     data_map_salary = DataMap()
     data_map_salary.add(Assignment(target_variable="self.input.default", value_expression="flow.input.salary_expectation"))

@@ -119,6 +119,7 @@ def set_credentials_connection(options: SetCredentialsConnectionOptions) -> str:
         entries=entries,
         token_entries=options.token_entries,
         auth_entries=options.auth_entries,
+        pkce=options.pkce,
         alg=options.alg,
         private_key=options.private_key,
         kid=options.kid,

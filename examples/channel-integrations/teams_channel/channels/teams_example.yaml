@@ -21,3 +21,6 @@ teams_tenant_id: ${TEAMS_TENANT_ID}
 
 # Optional: Show thumbs up/down feedback buttons on every agent response (default: false)
 enable_feedback: false
+
+# Optional: Use Go runtime v2 chat completions for this channel (default: false)
+use_v2_chat_completions: false

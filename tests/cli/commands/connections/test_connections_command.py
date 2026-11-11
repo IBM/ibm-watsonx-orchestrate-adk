@@ -204,6 +204,7 @@ class TestConnectionsSetCredentials:
         "include_jti": False,
         "claims": ["test_claims=claim1"],
         "app_token_key": None,
+        "pkce": True,
     }
 
     def test_set_credentials_connection_command(self):

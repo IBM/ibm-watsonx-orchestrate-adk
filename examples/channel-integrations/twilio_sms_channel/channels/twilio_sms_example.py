@@ -10,5 +10,6 @@ channel = TwilioSMSChannel(
     description="Main customer support SMS channel for production environment",
     account_sid=os.getenv("TWILIO_ACCOUNT_SID"),
     twilio_authentication_token=os.getenv("TWILIO_AUTH_TOKEN"),
-    phone_number="+1234567890"
+    phone_number="+1234567890",
+    use_v2_chat_completions=False, # Optional: use Go runtime v2 chat completions
 )

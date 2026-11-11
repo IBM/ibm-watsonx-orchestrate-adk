@@ -354,6 +354,40 @@ class TestValidateConnectionParams:
                 assert f"The flag --auth-entries is only supported by type {conn_type}" in str(e)
         else:
             _validate_connection_params(conn_type, **args)
+
+    def test_validate_connection_params_pkce_allowed_for_auth_code(self):
+        """pkce=True is accepted for oauth2_auth_code."""
+        args = {
+            "client_id": "test",
+            "client_secret": "test",
+            "token_url": "test",
+            "auth_url": "test",
+            "pkce": True,
+        }
+        _validate_connection_params(ConnectionType.OAUTH2_AUTH_CODE, **args)
+
+    @pytest.mark.parametrize(
+        ("conn_type", "required_args"),
+        [
+            (ConnectionType.BASIC_AUTH, {"username": "u", "password": "p"}),
+            (ConnectionType.BEARER_TOKEN, {"token": "t"}),
+            (ConnectionType.API_KEY_AUTH, {"api_key": "k"}),
+            (ConnectionType.OAUTH2_CLIENT_CREDS, {"client_id": "id", "client_secret": "s", "token_url": "url"}),
+            (ConnectionType.OAUTH2_PASSWORD, {"username": "u", "password": "p", "client_id": "id", "client_secret": "s", "token_url": "url"}),
+            (ConnectionType.OAUTH_ON_BEHALF_OF_FLOW, {"client_id": "id", "token_url": "url", "grant_type": "gt"}),
+            (ConnectionType.KEY_VALUE, {}),
+        ]
+    )
+    def test_validate_connection_params_pkce_rejected_for_non_auth_code(self, conn_type, required_args):
+        """pkce is not supported for any type other than oauth2_auth_code."""
+        with pytest.raises(BadParameter) as exc_info:
+            _validate_connection_params(conn_type, pkce=True, **required_args)
+        assert "--pkce is only supported by type" in str(exc_info.value)
+
+    def test_validate_connection_params_pkce_none_accepted_for_any_type(self):
+        """pkce=None (omitted) never triggers the guard regardless of connection type."""
+        _validate_connection_params(ConnectionType.BEARER_TOKEN, token="test", pkce=None)
+
 class TestKeyValueParse:
     @pytest.mark.parametrize(
         ("entry_string", "expected"),
@@ -565,6 +599,50 @@ class TestGetCredentials:
         for key in ("iss", "aud", "exp", "include_jti", "custom_claims", "alg", "kid", "private_key"):
             assert key not in dumped
 
+    def test_get_credentials_auth_code_pkce_true(self):
+        """pkce=True is included in the serialized payload."""
+        args = {
+            "client_id": "my-client",
+            "client_secret": "my-secret",
+            "token_url": "https://auth.example.com/token",
+            "auth_url": "https://auth.example.com/authorize",
+            "pkce": True,
+        }
+        credentials = _get_credentials(ConnectionType.OAUTH2_AUTH_CODE, **args)
+        assert isinstance(credentials, OAuth2AuthCodeCredentials)
+        assert credentials.pkce is True
+
+        dumped = credentials.model_dump(exclude_none=True)
+        assert dumped["pkce"] is True
+
+    def test_get_credentials_auth_code_pkce_omitted_when_none(self):
+        """pkce=None is excluded from the serialized payload (exclude_none=True)."""
+        args = {
+            "client_id": "my-client",
+            "client_secret": "my-secret",
+            "token_url": "https://auth.example.com/token",
+            "auth_url": "https://auth.example.com/authorize",
+        }
+        credentials = _get_credentials(ConnectionType.OAUTH2_AUTH_CODE, **args)
+        assert credentials.pkce is None
+
+        dumped = credentials.model_dump(exclude_none=True)
+        assert "pkce" not in dumped
+
+    def test_get_credentials_auth_code_pkce_false_is_preserved(self):
+        """pkce=False is an explicit opt-out and must survive exclude_none=True."""
+        args = {
+            "client_id": "my-client",
+            "client_secret": "my-secret",
+            "token_url": "https://auth.example.com/token",
+            "auth_url": "https://auth.example.com/authorize",
+            "pkce": False,
+        }
+        credentials = _get_credentials(ConnectionType.OAUTH2_AUTH_CODE, **args)
+        assert credentials.pkce is False
+
+        dumped = credentials.model_dump(exclude_none=True)
+        assert dumped["pkce"] is False
 
 
 class TestAddConfiguration:

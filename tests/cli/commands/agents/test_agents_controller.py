@@ -25,7 +25,7 @@ from ibm_watsonx_orchestrate.cli.commands.connections.connections_controller imp
 from ibm_watsonx_orchestrate.agent_builder.agents import AgentKind, AgentStyle, SpecVersion, Agent, ExternalAgent, AssistantAgent, AgentProvider, ExternalAgentAuthScheme
 from ibm_watsonx_orchestrate.agent_builder.agents.webchat_customizations import AgentPrompt, StarterPrompts, WelcomeContent
 from ibm_watsonx_orchestrate.client.connections.connections_client import GetConnectionResponse
-from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig
+from ibm_watsonx_orchestrate.agent_builder.agents.types import ExternalAgentConfig, AssistantAgentConfig, validation_context
 from ibm_watsonx_orchestrate.client.agents.agent_client import AgentClient, AgentUpsertResponse
 from ibm_watsonx_orchestrate.client.agents.external_agent_client import ExternalAgentClient
 from ibm_watsonx_orchestrate.client.agents.assistant_agent_client import AssistantAgentClient
@@ -413,7 +413,7 @@ class MockAgent:
     def get(self):
         return [self.fake_agent]
     
-    def get_drafts_by_names(self, agents):
+    def get_drafts_by_names(self, agents, **kwargs):
         ids = []
         if not self.skip_deref:
             for agent in agents:
@@ -428,7 +428,7 @@ class MockAgent:
             return [{"name": agent, "id": str(uuid.uuid4())}]
         return []
 
-    def get_drafts_by_ids(self, agent_ids, workspace_id=None):
+    def get_drafts_by_ids(self, agent_ids, workspace_id=None, **kwargs):
         """Mock method for get_drafts_by_ids with optional workspace_id parameter"""
         response = []
         if not self.return_get_drafts_by_ids:
@@ -696,6 +696,16 @@ class TestParseCreateExternalArgs:
         )
         assert parsed_args["custom_agents_metadata"] == metadata
 
+    def test_parse_create_external_args_control_plane_only(self):
+        parsed_args = parse_create_external_args(
+            name="test_external_agent",
+            kind=AgentKind.EXTERNAL,
+            description="desc",
+            api_url="https://someurl.com",
+            config={"control_plane_only": True},
+        )
+        assert parsed_args["config"] == {"control_plane_only": True}
+
 
 class TestParseCreateAssistantArgs:
     def test_parse_create_assistant_args(self):
@@ -923,6 +933,18 @@ class TestAgentsControllerGenerateAgentSpec:
         assert agent.config == ExternalAgentConfig(**mock_config)
         assert agent.nickname == self.mock_nickname
         assert agent.app_id == mock_app_id
+
+    def test_generate_external_agent_spec_control_plane_only(self):
+        mock_api_url = "https://someurl.com"
+        mock_config = {"control_plane_only": True}
+        agent = AgentsController.generate_agent_spec(
+            name=self.mock_agent_name,
+            kind=AgentKind.EXTERNAL,
+            description=self.mock_agent_description,
+            api_url=mock_api_url,
+            config=mock_config
+        )
+        assert agent.config.control_plane_only is True
     
     def test_generate_assistant_agent_spec(self):
         mock_config = {"api_version": "2021-11-27", "assistant_id": "test_id", "crn": "test_crn", "instance_url": "test_instance_url", "environment_id": "test_env", "app_id": "test_app_id"}
@@ -1145,46 +1167,98 @@ class TestAgentsControllerPublishOrUpdateAgents:
             sys_exit_mock.assert_not_called()
 
 
+class MockDictCreateAgent(MockAgent):
+    """Mimics ExternalAgentClient / AssistantAgentClient, whose create() returns a raw dict."""
+    def __init__(self, *args, created_id="dict-agent-id", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.created_id = created_id
+
+    def create(self, agent_spec):
+        assert agent_spec == self.expected_agent_spec
+        return {"id": self.created_id} if self.created_id else {}
+
+
 class TestAgentsControllerPublishAgent:
     def test_publish_native_agent(self, native_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
             agent = Agent(**native_agent_content)
-            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            mock_client = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            mock_client.create = MagicMock(return_value=AgentUpsertResponse(id="native-agent-id"))
+            native_client_mock.return_value = mock_client
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             native_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: native-agent-id" in captured
+            assert agent_id == "native-agent-id"
+
+    def test_publish_native_agent_without_id_warns(self, native_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
+            agent = Agent(**native_agent_content)
+            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
     
     def test_publish_external_agent(self, external_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
             agent = ExternalAgent(**external_agent_content)
-            external_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            external_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             external_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"External Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: dict-agent-id" in captured
+            assert agent_id == "dict-agent-id"
+
+    def test_publish_external_agent_without_id_warns(self, external_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
+            agent = ExternalAgent(**external_agent_content)
+            external_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True), created_id=None)
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
 
     def test_publish_assistant_agent(self, assistant_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
             
             agent = AssistantAgent(**assistant_agent_content)
-            assistant_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
+            assistant_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
 
-            agents_controller.publish_agent(agent)
+            agent_id = agents_controller.publish_agent(agent)
 
             assistant_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Assistant Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: dict-agent-id" in captured
+            assert agent_id == "dict-agent-id"
+
+    def test_publish_assistant_agent_without_id_warns(self, assistant_agent_content, caplog):
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
+            agent = AssistantAgent(**assistant_agent_content)
+            assistant_client_mock.return_value = MockDictCreateAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True), created_id=None)
+
+            agent_id = agents_controller.publish_agent(agent)
+
+            assert agent_id is None
+            assert "Agent ID:" not in caplog.text
+            assert "Backend did not return an agent ID" in caplog.text
 
     def test_publish_custom_agent_with_file(self, native_agent_content, caplog):
         """Test that custom agents with file paths trigger upload correctly"""
@@ -1224,6 +1298,7 @@ class TestAgentsControllerPublishAgent:
             captured = caplog.text
             assert "Uploading custom agent package for agent ID: test-agent-id-123" in captured
             assert f"Agent '{agent.name}' imported successfully" in captured
+            assert "Agent ID: test-agent-id-123" in captured
 
     def test_publish_custom_agent_without_agent_id(self, native_agent_content, caplog):
         """Test that custom agents fail gracefully when backend doesn't return an ID"""
@@ -1281,33 +1356,39 @@ class TestAgentsControllerPublishAgent:
             captured = caplog.text
             assert f"Agent '{agent.name}' imported successfully" in captured
             assert "Uploading custom agent package" not in captured
+            assert "Agent ID: test-agent-id-123" in captured
 
 class TestAgentsControllerUpdateAgent:
     def test_update_native_agent(self, native_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_native_client") as native_client_mock:
             agent = Agent(**native_agent_content)
-            native_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
+            # A spec without an escalation block clears any stored escalation
+            native_client_mock.return_value = MockAgent(expected_agent_spec={**agent.model_dump(exclude_none=True), "escalation": None})
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             native_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
     
     def test_update_external_agent(self, external_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_external_client") as external_client_mock:
             agent = ExternalAgent(**external_agent_content)
             external_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True))
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             external_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"External Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
 
     def test_update_assistant_agent(self, assistant_agent_content, caplog):
         with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.AgentsController.get_assistant_client") as assistant_client_mock:
@@ -1315,13 +1396,15 @@ class TestAgentsControllerUpdateAgent:
             agent = AssistantAgent(**assistant_agent_content)
             assistant_client_mock.return_value = MockAgent(expected_agent_spec=agent.model_dump(exclude_none=True, by_alias=True))
 
-            agents_controller.update_agent(agent=agent, agent_id="test")
+            agent_id = agents_controller.update_agent(agent=agent, agent_id="test")
 
             assistant_client_mock.assert_called_once()
             
             captured = caplog.text
 
             assert f"Assistant Agent '{agent.name}' updated successfully" in captured
+            assert "Agent ID: test" in captured
+            assert agent_id == "test"
 
 class MockConnectionClient:
     def __init__(self, get_response=[], get_draft_by_id_response=None, get_draft_by_app_id_reponse=None):
@@ -1892,6 +1975,74 @@ class TestAgentsControllerExportAgent:
         assert f"Output file must end with the extension '.yaml' or '.yml'. Provided file '{self.mock_zip_file_path}' ends with '.zip'"
         assert f"Exported agent definition for '{self.mock_agent_name}' to '{self.mock_yaml_file_path}'" not in captured
 
+    def test_export_agent_frontier_rename_notification(self, caplog):
+        """When the server returns the new Frontier model name the operator should see a rename notice."""
+        _NEW_FRONTIER = "bedrock/us.anthropic.claude-sonnet-4-6"
+        _OLD_FRONTIER = "watsonx-orchestrate/frontier"
+
+        agent_content = {
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": self.mock_agent_name,
+            "description": "Test agent with renamed frontier model",
+            "llm": _NEW_FRONTIER,
+            "style": AgentStyle.REACT_CORE,
+            "collaborators": [],
+            "tools": [],
+        }
+
+        ac = AgentsController()
+        ac.native_client = MockAgent(get_draft_by_name_response=[agent_content], return_get_drafts_by_ids=False)
+        ac.external_client = MockAgent()
+        ac.assistant_client = MockAgent()
+        ac.tool_client = MockAgent()
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.yaml"), \
+             patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.safe_open", mock_open()):
+            ac.export_agent(
+                name=self.mock_agent_name,
+                kind=AgentKind.NATIVE,
+                output_path=self.mock_yaml_file_path,
+                agent_only_flag=True,
+            )
+
+        captured = caplog.text
+        assert (
+            f"Exporting agent '{self.mock_agent_name}' with model '{_NEW_FRONTIER}' "
+            f"(replaces legacy model '{_OLD_FRONTIER}')."
+        ) in captured
+
+    def test_export_agent_no_frontier_rename_notification(self, caplog):
+        """No rename notice should appear when the agent uses a non-Frontier model."""
+        agent_content = {
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": self.mock_agent_name,
+            "description": "Test agent with a regular model",
+            "llm": "watsonx/ibm/granite-3-8b-instruct",
+            "style": AgentStyle.REACT_CORE,
+            "collaborators": [],
+            "tools": [],
+        }
+
+        ac = AgentsController()
+        ac.native_client = MockAgent(get_draft_by_name_response=[agent_content], return_get_drafts_by_ids=False)
+        ac.external_client = MockAgent()
+        ac.assistant_client = MockAgent()
+        ac.tool_client = MockAgent()
+
+        with patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.yaml"), \
+             patch("ibm_watsonx_orchestrate.cli.commands.agents.agents_controller.safe_open", mock_open()):
+            ac.export_agent(
+                name=self.mock_agent_name,
+                kind=AgentKind.NATIVE,
+                output_path=self.mock_yaml_file_path,
+                agent_only_flag=True,
+            )
+
+        captured = caplog.text
+        assert "replaces legacy model" not in captured
+
 class TestAgentCompactionSettings:
     def test_create_agent_with_compaction_settings(self):
         """Test that agent can be created with compaction_settings"""
@@ -2321,3 +2472,223 @@ class TestCustomAgentsMetadataRoundTrip:
         agent = Agent.model_validate(self.BASE_SPEC)
         dumped = agent.model_dump(exclude_none=True)
         assert "custom_agents_metadata" not in dumped
+
+
+class TestAgentsControllerEscalation:
+    CONDITION = {
+        "name": "Human requested",
+        "escalation_condition": "The user asks to talk to a human",
+        "condition_id": "human_request",
+    }
+
+    def _agent(self, **kwargs):
+        return Agent(**{
+            "spec_version": SpecVersion.V1,
+            "kind": AgentKind.NATIVE,
+            "name": "escalating_agent",
+            "description": "Agent with escalation",
+            "llm": "test_llm",
+            "style": AgentStyle.REACT_CORE,
+            **kwargs,
+        })
+
+    def _tool_client(self, tools):
+        client = MagicMock()
+        client.get_drafts_by_names.side_effect = lambda names, **kwargs: [t for t in tools if t["name"] in names]
+        client.get_drafts_by_ids.side_effect = lambda ids, **kwargs: [t for t in tools if t["id"] in ids]
+        return client
+
+    def test_dereference_resolves_the_tool_name_to_an_id(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow", "conditions": [self.CONDITION], "status": "ready"})
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_native_agent_dependencies(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        assert deref.escalation.escalation_tool is None
+        assert deref.escalation.status is None
+        assert deref.tools == ["esc-id"]
+        for call in tool_client.get_drafts_by_names.call_args_list:
+            assert call.kwargs.get("include_escalation") is True
+
+    def test_dereference_exits_when_the_tool_is_missing(self):
+        agent = self._agent(escalation={"enabled": True, "escalation_tool": "esc_flow"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.dereference_escalation(agent)
+
+    def test_dereference_keeps_a_tool_id_given_directly(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        tool_client = self._tool_client([])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_escalation(agent)
+
+        assert deref.escalation.escalation_tool_id == "esc-id"
+        tool_client.get_drafts_by_names.assert_not_called()
+
+    def test_escalation_tool_in_tools_without_a_block_resolves(self):
+        """
+        Escalation workflows are hidden from tool listings, so tool lookups must ask for them.
+        """
+        agent = self._agent(tools=["esc_flow"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_names.side_effect = (
+            lambda names, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            deref = agents_controller.dereference_tools(agent)
+
+        assert deref.tools == ["esc-id"]
+
+    def test_reference_resolves_the_tool_id_to_a_name(self):
+        token = validation_context.set("get")
+        try:
+            agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "status": "ready"})
+        finally:
+            validation_context.reset(token)
+        tool_client = self._tool_client([{"name": "esc_flow", "id": "esc-id"}])
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            ref = agents_controller.reference_native_agent_dependencies(agent)
+
+        assert ref.tools == ["esc_flow"]
+        assert ref.escalation.escalation_tool == "esc_flow"
+        assert ref.escalation.escalation_tool_id is None
+        assert ref.escalation.status is None
+
+    def test_reference_warns_when_the_tool_is_gone(self, caplog):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([])):
+            ref = agents_controller.reference_escalation(agent)
+
+        assert ref.escalation.escalation_tool is None
+        assert ref.escalation.enabled is True
+        assert "Failed to find escalation tool" in caplog.text
+
+    def test_exported_spec_has_the_name_and_no_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "conditions": [self.CONDITION], "status": "ready"})
+        with patch.object(AgentsController, "get_tool_client", return_value=self._tool_client([{"name": "esc_flow", "id": "esc-id"}])):
+            content = agents_controller.get_spec_file_content(agent)
+
+        assert content["escalation"] == {"enabled": True, "conditions": [self.CONDITION], "escalation_tool": "esc_flow"}
+
+    def test_create_payload_sends_only_server_fields(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool": "esc_flow", "escalation_tool_id": "esc-id", "status": "ready"})
+        native_client = MagicMock()
+        native_client.create.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.publish_agent(agent)
+
+        payload = native_client.create.call_args.args[0]
+        assert payload["escalation"] == {"enabled": True, "conditions": [], "escalation_tool_id": "esc-id"}
+
+    def test_update_payload_clears_a_removed_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] is None
+
+    def test_update_payload_keeps_a_set_prompt_override(self):
+        agent = self._agent(tools=["esc-id"], escalation={"enabled": True, "escalation_tool_id": "esc-id", "escalation_prompt_override": "Escalate when asked"})
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert payload["escalation"]["escalation_prompt_override"] == "Escalate when asked"
+
+    def test_update_payload_clears_a_removed_block(self):
+        agent = self._agent()
+        native_client = MagicMock()
+        native_client.update.return_value = AgentUpsertResponse(id="agent-id")
+        with patch.object(AgentsController, "get_native_client", return_value=native_client):
+            agents_controller.update_agent(agent_id="agent-id", agent=agent)
+
+        payload = native_client.update.call_args.args[1]
+        assert "escalation" in payload and payload["escalation"] is None
+
+    def test_list_resolves_escalation_tool_names(self):
+        agent = self._agent(tools=["esc-id"])
+        tool_client = MagicMock()
+        tool_client.get_drafts_by_ids.side_effect = (
+            lambda ids, include_escalation=False, **kwargs: [{"name": "esc_flow", "id": "esc-id"}] if include_escalation else []
+        )
+        with patch.object(AgentsController, "get_tool_client", return_value=tool_client):
+            resolved = agents_controller._bulk_resolve_agent_tools([agent])
+
+        assert resolved[0].tools == ["esc_flow"]
+
+
+class TestAgentsControllerEscalationPrompt:
+    PROMPT = {
+        "default": "composed block",
+        "effective": "override block",
+        "is_override": True,
+        "unavailable_reason": None,
+    }
+
+    def _native_client(self, agents, prompt=None):
+        client = MagicMock()
+        client.get_draft_by_name.return_value = agents
+        client.get_escalation_prompt.return_value = prompt or self.PROMPT
+        return client
+
+    def test_get_escalation_prompt(self):
+        client = self._native_client([{"id": "agent-id", "name": "a"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            prompt = agents_controller.get_escalation_prompt("a")
+
+        client.get_escalation_prompt.assert_called_once_with("agent-id")
+        assert prompt == self.PROMPT
+
+    def test_missing_agent_exits(self):
+        with patch.object(AgentsController, "get_native_client", return_value=self._native_client([])):
+            with pytest.raises(SystemExit):
+                agents_controller.get_escalation_prompt("a")
+
+    def test_unavailable_reason_is_warned(self, caplog):
+        prompt = {"default": "", "effective": "", "is_override": False, "unavailable_reason": "escalation_disabled"}
+        client = self._native_client([{"id": "agent-id"}], prompt)
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.get_escalation_prompt("a")
+
+        assert "escalation_disabled" in caplog.text
+
+    @pytest.mark.parametrize("show_default, expected", [(False, "override block"), (True, "composed block")])
+    def test_show_escalation_prompt(self, capsys, show_default, expected):
+        client = self._native_client([{"id": "agent-id"}])
+        with patch.object(AgentsController, "get_native_client", return_value=client):
+            agents_controller.show_escalation_prompt("a", show_default=show_default)
+
+        assert expected in capsys.readouterr().out
+
+
+class TestImportAgentCollaborators:
+    """Test importing agents with collaborator counts exceeding the default 10."""
+
+    def test_import_agent_with_exceeded_collaborators_succeeds_with_warning(self, tmp_path, caplog):
+        """Importing an agent YAML with 11 collaborators (AskHR scenario) logs a warning and succeeds."""
+        import logging
+        import yaml
+        agent_spec = {
+            "spec_version": "v1",
+            "kind": "native",
+            "name": "askhr_supervisor",
+            "description": "HR supervisor agent",
+            "llm": "watsonx/ibm/granite-3-8b-instruct",
+            "collaborators": [f"hr_domain_{i}" for i in range(11)],
+        }
+        spec_file = tmp_path / "askhr.yaml"
+        spec_file.write_text(yaml.dump(agent_spec))
+
+        with caplog.at_level(logging.WARNING):
+            agents = AgentsController.import_agent(file=str(spec_file))
+
+        assert len(agents) == 1
+        assert len(agents[0].collaborators) == 11
+        assert any("11 collaborators" in r.message for r in caplog.records)
+        assert any("exceeds the maximum of 10" in r.message for r in caplog.records)

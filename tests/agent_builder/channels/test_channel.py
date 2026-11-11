@@ -1171,6 +1171,39 @@ class TestTeamsChannel:
         spec_json = channel.dumps_spec(exclude_none=False)
         assert "enable_feedback" in spec_json
 
+    def test_use_v2_chat_completions_defaults_to_false(self):
+        """Test that use_v2_chat_completions defaults to False."""
+        channel = TeamsChannel(
+            channel="teams",
+            name="test_channel",
+            app_password="password123",
+            app_id="app123"
+        )
+        assert channel.use_v2_chat_completions == False
+
+    def test_use_v2_chat_completions_can_be_set(self):
+        """Test that use_v2_chat_completions can be set to True."""
+        channel = TeamsChannel(
+            channel="teams",
+            name="test_channel",
+            app_password="password123",
+            app_id="app123",
+            use_v2_chat_completions=True
+        )
+        assert channel.use_v2_chat_completions == True
+
+    def test_use_v2_chat_completions_in_dumps_spec(self):
+        """Test that use_v2_chat_completions appears in dumps_spec output when set to True."""
+        channel = TeamsChannel(
+            channel="teams",
+            name="test_channel",
+            app_password="password123",
+            app_id="app123",
+            use_v2_chat_completions=True
+        )
+        spec_json = channel.dumps_spec(exclude_none=False)
+        assert "use_v2_chat_completions" in spec_json
+
 
 class TestSlackChannel:
     """Tests for SlackChannel validation."""
@@ -1217,3 +1250,96 @@ class TestSlackChannel:
         channel = SlackChannel(**valid_slack_channel, respond_in_thread=True)
         spec_json = channel.dumps_spec(exclude_none=False)
         assert "respond_in_thread" in spec_json
+
+    def test_use_v2_chat_completions_defaults_to_false(self, valid_slack_channel):
+        """Test that use_v2_chat_completions defaults to False."""
+        channel = SlackChannel(**valid_slack_channel)
+        assert channel.use_v2_chat_completions == False
+
+    def test_use_v2_chat_completions_can_be_set(self, valid_slack_channel):
+        """Test that use_v2_chat_completions can be set to True."""
+        channel = SlackChannel(**valid_slack_channel, use_v2_chat_completions=True)
+        assert channel.use_v2_chat_completions == True
+
+    def test_use_v2_chat_completions_in_dumps_spec(self, valid_slack_channel):
+        """Test that use_v2_chat_completions appears in dumps_spec output when set to True."""
+        channel = SlackChannel(**valid_slack_channel, use_v2_chat_completions=True)
+        spec_json = channel.dumps_spec(exclude_none=False)
+        assert "use_v2_chat_completions" in spec_json
+
+
+class TestBaseChannelV2Toggle:
+    """Tests that use_v2_chat_completions is available on all channel types via BaseChannel."""
+
+    def test_twilio_whatsapp_defaults_to_false(self):
+        channel = TwilioWhatsappChannel(
+            name="test",
+            account_sid="AC12345678901234567890123456789012",
+            twilio_authentication_token="token"
+        )
+        assert channel.use_v2_chat_completions == False
+
+    def test_twilio_whatsapp_can_be_set(self):
+        channel = TwilioWhatsappChannel(
+            name="test",
+            account_sid="AC12345678901234567890123456789012",
+            twilio_authentication_token="token",
+            use_v2_chat_completions=True
+        )
+        assert channel.use_v2_chat_completions == True
+
+    def test_facebook_defaults_to_false(self):
+        channel = FacebookChannel(
+            name="test",
+            application_secret="secret",
+            verification_token="token",
+            page_access_token="page_token"
+        )
+        assert channel.use_v2_chat_completions == False
+
+    def test_facebook_can_be_set(self):
+        channel = FacebookChannel(
+            name="test",
+            application_secret="secret",
+            verification_token="token",
+            page_access_token="page_token",
+            use_v2_chat_completions=True
+        )
+        assert channel.use_v2_chat_completions == True
+
+    def test_genesys_bot_connector_defaults_to_false(self):
+        channel = GenesysBotConnectorChannel(
+            name="test",
+            client_id="12345678-1234-1234-1234-123456789012",
+            client_secret="secret",
+            verification_token="token",
+            bot_connector_id="12345678-1234-1234-1234-123456789012",
+            api_url="https://api.mypurecloud.com"
+        )
+        assert channel.use_v2_chat_completions == False
+
+    def test_genesys_bot_connector_can_be_set(self):
+        channel = GenesysBotConnectorChannel(
+            name="test",
+            client_id="12345678-1234-1234-1234-123456789012",
+            client_secret="secret",
+            verification_token="token",
+            bot_connector_id="12345678-1234-1234-1234-123456789012",
+            api_url="https://api.mypurecloud.com",
+            use_v2_chat_completions=True
+        )
+        assert channel.use_v2_chat_completions == True
+
+    def test_webchat_defaults_to_false(self):
+        channel = WebchatChannel(name="test")
+        assert channel.use_v2_chat_completions == False
+
+    def test_webchat_can_be_set(self):
+        channel = WebchatChannel(name="test", use_v2_chat_completions=True)
+        assert channel.use_v2_chat_completions == True
+
+    def test_field_in_dumps_spec_when_set(self):
+        """Verify use_v2_chat_completions is serialized (not in SERIALIZATION_EXCLUDE)."""
+        channel = WebchatChannel(name="test", use_v2_chat_completions=True)
+        spec_json = channel.dumps_spec(exclude_none=False)
+        assert "use_v2_chat_completions" in spec_json

@@ -68,3 +68,15 @@ def test_transform_agents_to_flat_agent_spec_with_context_settings():
     assert "compaction_settings" in transformed
     assert transformed["compaction_settings"]["context_compaction_enabled"] is True
     assert transformed["compaction_settings"]["context_compaction_threshold"] == 30000
+
+
+def test_get_escalation_prompt_url():
+    from unittest.mock import Mock
+    from ibm_watsonx_orchestrate_clients.agents.agent_client import AgentClient
+
+    client = AgentClient(base_url="https://test.example.com")
+    client._get = Mock(return_value={"default": "", "effective": "", "is_override": False, "unavailable_reason": None})
+
+    client.get_escalation_prompt("agent-id")
+
+    client._get.assert_called_once_with(f"{client.base_endpoint}/agent-id/escalation/prompt")

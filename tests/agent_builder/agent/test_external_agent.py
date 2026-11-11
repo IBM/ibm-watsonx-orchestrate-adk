@@ -201,3 +201,39 @@
 
 #                 assert "Field 'spec_version' not provided. Please ensure provided spec conforms to a valid spec format" in str(e)
 
+
+from ibm_watsonx_orchestrate.agent_builder.agents import ExternalAgent, SpecVersion, AgentKind
+
+
+def test_external_agent_control_plane_only_defaults():
+    agent_data = {
+        "spec_version": SpecVersion.V1,
+        "kind": AgentKind.EXTERNAL,
+        "name": "cpo_agent",
+        "description": "desc",
+        "api_url": "https://example.com"
+    }
+    agent = ExternalAgent.model_validate(agent_data)
+    assert agent.config.control_plane_only is False
+
+
+def test_external_agent_control_plane_only_explicit_and_flat():
+    agent_data_nested = {
+        "spec_version": SpecVersion.V1,
+        "kind": AgentKind.EXTERNAL,
+        "name": "cpo_agent",
+        "description": "desc",
+        "api_url": "https://example.com",
+        "config": {"control_plane_only": True}
+    }
+    assert ExternalAgent.model_validate(agent_data_nested).config.control_plane_only is True
+
+    agent_data_flat = {
+        "spec_version": SpecVersion.V1,
+        "kind": AgentKind.EXTERNAL,
+        "name": "cpo_agent",
+        "description": "desc",
+        "api_url": "https://example.com",
+        "control_plane_only": True
+    }
+    assert ExternalAgent.model_validate(agent_data_flat).config.control_plane_only is True

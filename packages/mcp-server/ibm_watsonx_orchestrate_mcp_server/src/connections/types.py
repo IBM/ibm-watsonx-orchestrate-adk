@@ -104,6 +104,10 @@ class SetCredentialsConnectionOptions(BaseConnectionOptions):
         default=None,
         description="A list of optional custom fields to be passed with OAuth authorization requests. Supported when connection kind is 'oauth_auth_code_flow'. Location must be 'query'."
     )
+    pkce: Optional[bool] = Field(
+        default=None,
+        description="For oauth_auth_code_flow, whether to enable PKCE (Proof Key for Code Exchange). When true, the authorization server is expected to support PKCE. Only applicable to oauth_auth_code_flow."
+    )
     alg: Optional[str] = Field(
         default=None,
         description="For oauth_auth_jwt_bearer_flow, the signing algorithm used for the JWT assertion. Supported values: RS256, RS384, RS512"

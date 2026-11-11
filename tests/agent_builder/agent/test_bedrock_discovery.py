@@ -355,6 +355,12 @@ class TestConvertToWxoExternalAgentDict:
         )
         assert result["description"] == "AWS Bedrock agent: Sales Assistant"
 
+    def test_convert_defaults_control_plane_only_to_true(self):
+        result = BedrockDiscoveryService.convert_to_wxo_external_agent_dict(
+            FAKE_AGENT_1, FAKE_REGION
+        )
+        assert result["config"] == {"control_plane_only": True}
+
     def test_convert_validates_as_external_agent(self):
         """Converted dict passes ExternalAgent.model_validate() without raising."""
         result = BedrockDiscoveryService.convert_to_wxo_external_agent_dict(
@@ -363,6 +369,7 @@ class TestConvertToWxoExternalAgentDict:
         agent = ExternalAgent.model_validate(result)
         assert agent.name == "customer_support"
         assert agent.provider.value == "bedrock_agent"
+        assert agent.config.control_plane_only is True
 
     def test_convert_name_truncated_to_64_chars(self):
         """Names longer than 64 characters are truncated."""
