@@ -1,0 +1,5 @@
+- paths:
+    - ".secrets.baseline"
+    - "Audit/**/*.csv"
+    - "**/testdata/**"
+    - "src/ibm_watsonx_orchestrate/developer_edition/resources/docker/default.env"
